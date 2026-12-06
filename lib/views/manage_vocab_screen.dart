@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:io';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
@@ -8,6 +7,7 @@ import 'package:provider/provider.dart';
 
 import '../core/responsive.dart';
 import '../models/vocabulary.dart';
+import '../services/file_save_service.dart';
 import '../models/library_list.dart';
 import '../providers/vocab_provider.dart';
 import '../services/database_helper.dart';
@@ -221,47 +221,20 @@ class _ManageVocabScreenState extends State<ManageVocabScreen> {
     setState(() => _isExporting = true);
     try {
       final extension = xlsx ? 'xlsx' : 'csv';
-      final path = await FilePicker.platform.saveFile(
-        dialogTitle: 'Export vocabulary',
-        fileName: 'mandarin_vocabulary.$extension',
-        type: FileType.custom,
-        allowedExtensions: [extension],
-      );
-      if (path == null || !mounted) return;
       final vocabs = context.read<VocabProvider>().vocabs;
       final bytes = xlsx
           ? ExcelService.exportXlsx(vocabs)
           : ExcelService.exportCsv(vocabs);
-      await File(path).writeAsBytes(bytes, flush: true);
+      final saved = await FileSaveService.save(
+        dialogTitle: 'Export vocabulary',
+        fileName: 'mandarin_vocabulary.$extension',
+        extension: extension,
+        bytes: bytes,
+      );
+      if (!saved || !mounted) return;
       if (mounted) _showMessage('Vocabulary exported.');
     } catch (_) {
       if (mounted) _showMessage('Could not export vocabulary.');
-    } finally {
-      if (mounted) setState(() => _isExporting = false);
-    }
-  }
-
-  Future<void> _exportLibrary(LibraryList lib, bool xlsx) async {
-    if (_isExporting) return;
-    setState(() => _isExporting = true);
-    try {
-      final extension = xlsx ? 'xlsx' : 'csv';
-      final safeName = lib.name.replaceAll(RegExp(r'[\\/:*?"<>|]'), '_');
-      final path = await FilePicker.platform.saveFile(
-        dialogTitle: 'Export library',
-        fileName: 'library_$safeName.$extension',
-        type: FileType.custom,
-        allowedExtensions: [extension],
-      );
-      if (path == null || !mounted) return;
-      final vocabs = await DatabaseHelper.instance.getLibraryVocabularies(lib.id);
-      final bytes = xlsx
-          ? ExcelService.exportXlsx(vocabs)
-          : ExcelService.exportCsv(vocabs);
-      await File(path).writeAsBytes(bytes, flush: true);
-      if (mounted) _showMessage('${vocabs.length} kosakata diexport.');
-    } catch (_) {
-      if (mounted) _showMessage('Could not export library.');
     } finally {
       if (mounted) setState(() => _isExporting = false);
     }
@@ -271,14 +244,13 @@ class _ManageVocabScreenState extends State<ManageVocabScreen> {
     if (_isExporting) return;
     setState(() => _isExporting = true);
     try {
-      final path = await FilePicker.platform.saveFile(
+      final saved = await FileSaveService.save(
         dialogTitle: 'Save Excel template',
         fileName: 'mandarin_vocab_template.xlsx',
-        type: FileType.custom,
-        allowedExtensions: const ['xlsx'],
+        extension: 'xlsx',
+        bytes: ExcelService.createTemplate(),
       );
-      if (path == null) return;
-      await File(path).writeAsBytes(ExcelService.createTemplate(), flush: true);
+      if (!saved) return;
       if (mounted) _showMessage('Excel template saved.');
     } catch (_) {
       if (mounted) _showMessage('Could not save Excel template.');
@@ -731,25 +703,12 @@ Widget _buildListTab(
               final matches = _libraries.where((l) => l.name == name);
               if (matches.isEmpty) return const SizedBox.shrink();
               final lib = matches.first;
-              return Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      '${lib.itemCount} kosakata di library ini',
-                      style: Theme.of(context).textTheme.labelLarge,
-                    ),
-                  ),
-                  TextButton.icon(
-                    icon: const Icon(Icons.download_outlined),
-                    label: const Text('CSV'),
-                    onPressed: _isExporting ? null : () => _exportLibrary(lib, false),
-                  ),
-                  TextButton.icon(
-                    icon: const Icon(Icons.table_chart_outlined),
-                    label: const Text('XLSX'),
-                    onPressed: _isExporting ? null : () => _exportLibrary(lib, true),
-                  ),
-                ],
+              return Align(
+                alignment: Alignment.centerLeft,
+                child: Text(
+                  '${lib.itemCount} kosakata di library ini',
+                  style: Theme.of(context).textTheme.labelLarge,
+                ),
               );
             },
           ),
