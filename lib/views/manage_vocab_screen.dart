@@ -124,7 +124,7 @@ class _ManageVocabScreenState extends State<ManageVocabScreen> {
     await VocabDetailModal.show(
       context,
       vocab: vocab,
-      onVocabAddedToLibrary: () => setState(() {}),
+      onVocabAddedToLibrary: _loadLibraries,
     );
   }
 
@@ -137,7 +137,7 @@ class _ManageVocabScreenState extends State<ManageVocabScreen> {
       builder: (context) => _AddToLibraryBottomSheet(
         vocab: vocab,
         libraries: _libraries,
-        onVocabAdded: () => setState(() {}),
+        onVocabAdded: _loadLibraries,
       ),
     );
   }
@@ -687,7 +687,7 @@ Widget _buildListTab(
               const Padding(padding: EdgeInsets.only(right: 8)),
               ..._libraries.map(
                 (lib) => _CategoryChip(
-                  label: '📚 ${lib.name}',
+                  label: '📚 ${lib.name} (${lib.itemCount})',
                   selected: _filterCategory == 'Library: ${lib.name}',
                   onSelected: () => _onCategoryChanged('Library: ${lib.name}'),
                 ),
@@ -696,6 +696,22 @@ Widget _buildListTab(
           ],
         ),
       ),
+      if (_filterCategory.startsWith('Library: '))
+        Padding(
+          padding: EdgeInsets.fromLTRB(padding.left, 8, padding.right, 0),
+          child: Align(
+            alignment: Alignment.centerLeft,
+            child: Text(
+              () {
+                final name = _filterCategory.substring('Library: '.length);
+                final matches = _libraries.where((l) => l.name == name);
+                final n = matches.isEmpty ? 0 : matches.first.itemCount;
+                return '$n kosakata di library ini';
+              }(),
+              style: Theme.of(context).textTheme.labelLarge,
+            ),
+          ),
+        ),
       const SizedBox(height: 12),
       Expanded(
         child: provider.isLoading
