@@ -241,6 +241,32 @@ class _ManageVocabScreenState extends State<ManageVocabScreen> {
     }
   }
 
+  Future<void> _exportLibrary(LibraryList lib, bool xlsx) async {
+    if (_isExporting) return;
+    setState(() => _isExporting = true);
+    try {
+      final extension = xlsx ? 'xlsx' : 'csv';
+      final safeName = lib.name.replaceAll(RegExp(r'[\\/:*?"<>|]'), '_');
+      final path = await FilePicker.platform.saveFile(
+        dialogTitle: 'Export library',
+        fileName: 'library_$safeName.$extension',
+        type: FileType.custom,
+        allowedExtensions: [extension],
+      );
+      if (path == null || !mounted) return;
+      final vocabs = await DatabaseHelper.instance.getLibraryVocabularies(lib.id);
+      final bytes = xlsx
+          ? ExcelService.exportXlsx(vocabs)
+          : ExcelService.exportCsv(vocabs);
+      await File(path).writeAsBytes(bytes, flush: true);
+      if (mounted) _showMessage('${vocabs.length} kosakata diexport.');
+    } catch (_) {
+      if (mounted) _showMessage('Could not export library.');
+    } finally {
+      if (mounted) setState(() => _isExporting = false);
+    }
+  }
+
   Future<void> _downloadTemplate() async {
     if (_isExporting) return;
     setState(() => _isExporting = true);
@@ -699,17 +725,33 @@ Widget _buildListTab(
       if (_filterCategory.startsWith('Library: '))
         Padding(
           padding: EdgeInsets.fromLTRB(padding.left, 8, padding.right, 0),
-          child: Align(
-            alignment: Alignment.centerLeft,
-            child: Text(
-              () {
-                final name = _filterCategory.substring('Library: '.length);
-                final matches = _libraries.where((l) => l.name == name);
-                final n = matches.isEmpty ? 0 : matches.first.itemCount;
-                return '$n kosakata di library ini';
-              }(),
-              style: Theme.of(context).textTheme.labelLarge,
-            ),
+          child: Builder(
+            builder: (context) {
+              final name = _filterCategory.substring('Library: '.length);
+              final matches = _libraries.where((l) => l.name == name);
+              if (matches.isEmpty) return const SizedBox.shrink();
+              final lib = matches.first;
+              return Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      '${lib.itemCount} kosakata di library ini',
+                      style: Theme.of(context).textTheme.labelLarge,
+                    ),
+                  ),
+                  TextButton.icon(
+                    icon: const Icon(Icons.download_outlined),
+                    label: const Text('CSV'),
+                    onPressed: _isExporting ? null : () => _exportLibrary(lib, false),
+                  ),
+                  TextButton.icon(
+                    icon: const Icon(Icons.table_chart_outlined),
+                    label: const Text('XLSX'),
+                    onPressed: _isExporting ? null : () => _exportLibrary(lib, true),
+                  ),
+                ],
+              );
+            },
           ),
         ),
       const SizedBox(height: 12),
