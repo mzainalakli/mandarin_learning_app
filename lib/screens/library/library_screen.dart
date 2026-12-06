@@ -8,6 +8,8 @@ import '../../../core/responsive.dart';
 import '../../../models/library_list.dart';
 import '../../../models/vocabulary.dart';
 import '../../../services/database_helper.dart';
+import '../../../services/excel_service.dart';
+import '../../../services/file_save_service.dart';
 import '../../../services/tts_service.dart';
 import '../../../widgets/custom_app_bar.dart';
 
@@ -59,6 +61,34 @@ class _LibraryScreenState extends State<LibraryScreen> {
     } catch (_) {
       if (mounted) setState(() => _isLoadingVocabs = false);
     }
+  }
+
+  Future<void> _exportLibrary(LibraryList library, bool xlsx) async {
+    try {
+      final vocabs = await DatabaseHelper.instance.getLibraryVocabularies(library.id);
+      if (vocabs.isEmpty) {
+        _showSnack('Library masih kosong, tidak ada yang diexport.');
+        return;
+      }
+      final extension = xlsx ? 'xlsx' : 'csv';
+      final safeName = library.name.replaceAll(RegExp(r'[\\/:*?"<>|]'), '_');
+      final saved = await FileSaveService.save(
+        dialogTitle: 'Export library',
+        fileName: 'library_$safeName.$extension',
+        extension: extension,
+        bytes: xlsx ? ExcelService.exportXlsx(vocabs) : ExcelService.exportCsv(vocabs),
+      );
+      if (saved) _showSnack('${vocabs.length} kosakata diexport.');
+    } catch (_) {
+      _showSnack('Export gagal. Coba lagi.');
+    }
+  }
+
+  void _showSnack(String message) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(message)));
   }
 
   Future<void> _createLibrary() async {
@@ -394,6 +424,15 @@ class _LibraryScreenState extends State<LibraryScreen> {
                 icon: const Icon(Icons.add),
                 onPressed: () => _openAddVocabBottomSheet(library),
                 tooltip: 'Add vocabulary',
+              ),
+              PopupMenuButton<String>(
+                icon: const Icon(Icons.file_download_outlined),
+                tooltip: 'Export',
+                onSelected: (v) => _exportLibrary(library, v == 'xlsx'),
+                itemBuilder: (context) => const [
+                  PopupMenuItem(value: 'csv', child: Text('Export CSV')),
+                  PopupMenuItem(value: 'xlsx', child: Text('Export Excel (.xlsx)')),
+                ],
               ),
               IconButton(
                 icon: const Icon(Icons.play_arrow),
