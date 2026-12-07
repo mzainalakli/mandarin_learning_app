@@ -264,11 +264,12 @@ void main() {
 
     test('fills only empty meanings, matching hanzi, traditional and pinyin',
         () async {
-      const csv = 'hanzi,traditionalHanzi,pinyin,zhuyin,meaning,category\n'
-          '发言,發言,fāyán,,to speak,\n'
-          '发,髮,fà,,csv hair,\n'
-          '发,發,fā,,to send out,\n'
-          '发,發,fá,,wrong reading,\n';
+      // CRLF like the bundled asset: package:csv v6 only splits on \r\n.
+      const csv = 'hanzi,traditionalHanzi,pinyin,zhuyin,meaning,category\r\n'
+          '发言,發言,fāyán,,to speak,\r\n'
+          '发,髮,fà,,csv hair,\r\n'
+          '发,發,fā,,to send out,\r\n'
+          '发,發,fá,,wrong reading,\r\n';
       final updated = await db.backfillMeaningsFromCsv(raw, csv);
       expect(updated, 2);
       final rows = await raw.query('vocabularies', orderBy: 'id');
