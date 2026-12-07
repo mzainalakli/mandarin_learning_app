@@ -293,16 +293,32 @@ class DatabaseHelper {
         0;
 
     final before = await emptyCount();
-    final batch = db.batch();
+    if (before == 0) return 0;
+
+    // Key the CSV once, then update by primary key. A per-row UPDATE filtered
+    // on hanzi would scan the whole table each time (no index) and freeze
+    // startup, because main() waits for the database before showing the UI.
+    final byKey = <String, String>{};
     for (final v in _parseCsvToVocabularies(csvData)) {
       if (v.meaning.trim().isEmpty || v.meaning == '-') continue;
+      byKey.putIfAbsent(
+        '${v.hanzi}\u0000${v.traditionalHanzi ?? ''}\u0000${v.pinyin}',
+        () => v.meaning,
+      );
+    }
+    final rows = await db.rawQuery(
+      "SELECT id, hanzi, pinyin, IFNULL(traditionalHanzi, '') AS trad "
+      "FROM vocabularies WHERE TRIM(meaning) = '' OR meaning = '-'",
+    );
+    final batch = db.batch();
+    for (final r in rows) {
+      final meaning = byKey['${r['hanzi']}\u0000${r['trad']}\u0000${r['pinyin']}'];
+      if (meaning == null) continue;
       batch.update(
         'vocabularies',
-        {'meaning': v.meaning},
-        where:
-            "hanzi = ? AND pinyin = ? AND IFNULL(traditionalHanzi, '') = ? "
-            "AND (TRIM(meaning) = '' OR meaning = '-')",
-        whereArgs: [v.hanzi, v.pinyin, v.traditionalHanzi ?? ''],
+        {'meaning': meaning},
+        where: 'id = ?',
+        whereArgs: [r['id']],
       );
     }
     await batch.commit(noResult: true);
