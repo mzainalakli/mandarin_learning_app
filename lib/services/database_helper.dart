@@ -21,6 +21,10 @@ class DatabaseHelper {
 
   Database? _db;
 
+  /// True while the database is being created or migrated, so the startup
+  /// screen can tell the user to wait.
+  final ValueNotifier<bool> isUpdating = ValueNotifier<bool>(false);
+
   Future<Database> get database async {
     if (_db != null) return _db!;
     _db = await _initDb();
@@ -55,71 +59,85 @@ class DatabaseHelper {
     return databaseFactory.openDatabase(
       path,
       options: OpenDatabaseOptions(
-        version: 10,
+        version: 11,
         onCreate: (db, version) async {
-          await _createTables(db);
-          await _seedDatabase(db);
+          isUpdating.value = true;
+          try {
+            await _createTables(db);
+            await _seedDatabase(db);
+          } finally {
+            isUpdating.value = false;
+          }
         },
         onUpgrade: (db, oldVersion, newVersion) async {
-          if (oldVersion < 2) {
-            await db.execute(
-              'ALTER TABLE vocabularies ADD COLUMN reviewCount INTEGER NOT NULL DEFAULT 0',
-            );
-            await db.execute(
-              'ALTER TABLE vocabularies ADD COLUMN correctCount INTEGER NOT NULL DEFAULT 0',
-            );
-            await db.execute(
-              "ALTER TABLE vocabularies ADD COLUMN lastReviewed TEXT NOT NULL DEFAULT ''",
-            );
-          }
-          if (oldVersion < 3) {
-            await db.execute('ALTER TABLE vocabularies ADD COLUMN zhuyin TEXT');
-            await db.execute(
-              'ALTER TABLE vocabularies ADD COLUMN traditionalHanzi TEXT',
-            );
-          }
-          if (oldVersion < 4) {
-            await _normalizeCategories(db);
-          }
-          if (oldVersion < 5) {
-            await db.execute('DELETE FROM vocabularies');
-            await _seedDatabase(db);
-          }
-          if (oldVersion < 6) {
-            await db.execute('DELETE FROM vocabularies');
-            await _seedDatabase(db);
-          }
-          if (oldVersion < 7) {
-            await _createLibraryTables(db);
-          }
-          if (oldVersion < 8) {
-            // Additive only. The tables start empty: the old review totals
-            // are distorted by Review Later and are not used for scheduling.
-            await _createStatsTables(db);
-          }
-          if (oldVersion < 9) {
-            // Removes rows made by the short-lived v8 backfill (they never
-            // had a real first attempt). Rows with first_attempts >= 1 stay.
-            await db.execute(
-              'DELETE FROM vocab_progress WHERE first_attempts = 0',
-            );
-          }
-          if (oldVersion < 10) {
-            // Additive only: fills meanings that are still empty from the
-            // bundled CSV. Progress, libraries and edited meanings stay.
-            try {
-              await backfillMeaningsFromCsv(
-                db,
-                await rootBundle.loadString(_csvAsset),
-              );
-            } catch (_) {
-              // The asset is bundled, so this should not happen; never block
-              // opening the database over missing optional data.
-            }
+          isUpdating.value = true;
+          try {
+            await _upgradeDb(db, oldVersion);
+          } finally {
+            isUpdating.value = false;
           }
         },
       ),
     );
+  }
+
+  Future<void> _upgradeDb(Database db, int oldVersion) async {
+    if (oldVersion < 2) {
+      await db.execute(
+        'ALTER TABLE vocabularies ADD COLUMN reviewCount INTEGER NOT NULL DEFAULT 0',
+      );
+      await db.execute(
+        'ALTER TABLE vocabularies ADD COLUMN correctCount INTEGER NOT NULL DEFAULT 0',
+      );
+      await db.execute(
+        "ALTER TABLE vocabularies ADD COLUMN lastReviewed TEXT NOT NULL DEFAULT ''",
+      );
+    }
+    if (oldVersion < 3) {
+      await db.execute('ALTER TABLE vocabularies ADD COLUMN zhuyin TEXT');
+      await db.execute(
+        'ALTER TABLE vocabularies ADD COLUMN traditionalHanzi TEXT',
+      );
+    }
+    if (oldVersion < 4) {
+      await _normalizeCategories(db);
+    }
+    if (oldVersion < 5) {
+      await db.execute('DELETE FROM vocabularies');
+      await _seedDatabase(db);
+    }
+    if (oldVersion < 6) {
+      await db.execute('DELETE FROM vocabularies');
+      await _seedDatabase(db);
+    }
+    if (oldVersion < 7) {
+      await _createLibraryTables(db);
+    }
+    if (oldVersion < 8) {
+      // Additive only. The tables start empty: the old review totals
+      // are distorted by Review Later and are not used for scheduling.
+      await _createStatsTables(db);
+    }
+    if (oldVersion < 9) {
+      // Removes rows made by the short-lived v8 backfill (they never
+      // had a real first attempt). Rows with first_attempts >= 1 stay.
+      await db.execute(
+        'DELETE FROM vocab_progress WHERE first_attempts = 0',
+      );
+    }
+    if (oldVersion < 11) {
+      // Additive only: fills meanings that are still empty from the
+      // bundled CSV. Progress, libraries and edited meanings stay.
+      try {
+        await backfillMeaningsFromCsv(
+          db,
+          await rootBundle.loadString(_csvAsset),
+        );
+      } catch (_) {
+        // The asset is bundled, so this should not happen; never block
+        // opening the database over missing optional data.
+      }
+    }
   }
 
   Future<void> _createTables(Database db) async {

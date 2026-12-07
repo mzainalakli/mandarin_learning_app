@@ -363,7 +363,7 @@ void main() {
       await old.close();
 
       final upgraded = await db.openAtPathForTest(path);
-      expect(await upgraded.getVersion(), 10);
+      expect(await upgraded.getVersion(), 11);
       final rows = await upgraded.query('vocab_progress', orderBy: 'vocab_id');
       expect(rows.map((r) => r['vocab_id']), [2, 3]);
       expect(rows[0]['wrong_streak'], 1);
@@ -440,7 +440,7 @@ void main() {
         await old.close();
 
         final upgraded = await db.openAtPathForTest(path);
-        expect(await upgraded.getVersion(), 10);
+        expect(await upgraded.getVersion(), 11);
 
         final vocab = await upgraded.query('vocabularies', orderBy: 'id');
         expect(vocab, hasLength(3));
