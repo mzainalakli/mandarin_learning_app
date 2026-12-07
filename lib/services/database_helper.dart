@@ -283,6 +283,16 @@ class DatabaseHelper {
   /// meaning that already has text. Returns the number of rows updated.
   @visibleForTesting
   Future<int> backfillMeaningsFromCsv(Database db, String csvData) async {
+    Future<int> emptyCount() async =>
+        Sqflite.firstIntValue(
+          await db.rawQuery(
+            "SELECT COUNT(*) FROM vocabularies "
+            "WHERE TRIM(meaning) = '' OR meaning = '-'",
+          ),
+        ) ??
+        0;
+
+    final before = await emptyCount();
     final batch = db.batch();
     for (final v in _parseCsvToVocabularies(csvData)) {
       if (v.meaning.trim().isEmpty || v.meaning == '-') continue;
@@ -295,8 +305,8 @@ class DatabaseHelper {
         whereArgs: [v.hanzi, v.pinyin, v.traditionalHanzi ?? ''],
       );
     }
-    final results = await batch.commit();
-    return results.fold<int>(0, (sum, r) => sum + (r is int ? r : 0));
+    await batch.commit(noResult: true);
+    return before - await emptyCount();
   }
 
   List<Vocabulary> _parseCsvToVocabularies(String csvData) {
