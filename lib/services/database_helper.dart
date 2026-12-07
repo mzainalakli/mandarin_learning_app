@@ -168,7 +168,8 @@ class DatabaseHelper {
     if (count > 0) return;
 
     final csvData = await rootBundle.loadString(_csvAsset);
-    final vocabs = _parseCsvToVocabularies(csvData);
+    // Parse ~15k rows off the UI isolate so the loading screen stays smooth.
+    final vocabs = await compute(_parseCsvToVocabularies, csvData);
 
     if (vocabs.isEmpty) return;
 
@@ -179,7 +180,7 @@ class DatabaseHelper {
     await batch.commit(noResult: true);
   }
 
-  List<Vocabulary> _parseCsvToVocabularies(String csvData) {
+  static List<Vocabulary> _parseCsvToVocabularies(String csvData) {
     final rows = const CsvToListConverter().convert(csvData);
     if (rows.isEmpty) return [];
 

@@ -16,25 +16,131 @@ Future<void> main() async {
     sqfliteFfiInit();
     databaseFactory = databaseFactoryFfi;
   }
-  final settingsProvider = SettingsProvider();
-  await settingsProvider.load();
-  final vocabProvider = VocabProvider();
-  await vocabProvider.initialize();
-  runApp(
-    MultiProvider(
-      providers: [
-        ChangeNotifierProvider.value(value: vocabProvider),
-        ChangeNotifierProvider(create: (_) => QuizProvider()),
-        ChangeNotifierProvider(create: (_) => MenuAppController()),
-        ChangeNotifierProvider.value(value: settingsProvider),
-      ],
-      child: const MandarinApp(),
-    ),
-  );
+  // Show UI immediately. Opening the database and seeding the 14k-word
+  // vocabulary can take several seconds on first launch (or fail), and doing
+  // that before runApp left Android on a black screen.
+  runApp(const AppBootstrap());
+}
+
+typedef _StartupData = ({
+  SettingsProvider settings,
+  VocabProvider vocab,
+});
+
+class AppBootstrap extends StatefulWidget {
+  const AppBootstrap({super.key});
+
+  @override
+  State<AppBootstrap> createState() => _AppBootstrapState();
+}
+
+class _AppBootstrapState extends State<AppBootstrap> {
+  late Future<_StartupData> _startup = _load();
+
+  Future<_StartupData> _load() async {
+    final settings = SettingsProvider();
+    await settings.load();
+    final vocab = VocabProvider();
+    await vocab.initialize();
+    return (settings: settings, vocab: vocab);
+  }
+
+  void _retry() => setState(() => _startup = _load());
+
+  @override
+  Widget build(BuildContext context) {
+    return FutureBuilder<_StartupData>(
+      future: _startup,
+      builder: (context, snapshot) {
+        final data = snapshot.data;
+        if (data != null) {
+          return MultiProvider(
+            providers: [
+              ChangeNotifierProvider.value(value: data.vocab),
+              ChangeNotifierProvider(create: (_) => QuizProvider()),
+              ChangeNotifierProvider(create: (_) => MenuAppController()),
+              ChangeNotifierProvider.value(value: data.settings),
+            ],
+            child: const MandarinApp(),
+          );
+        }
+        return MandarinApp(
+          home: _StartupScreen(error: snapshot.error, onRetry: _retry),
+        );
+      },
+    );
+  }
+}
+
+class _StartupScreen extends StatelessWidget {
+  const _StartupScreen({required this.error, required this.onRetry});
+
+  final Object? error;
+  final VoidCallback onRetry;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final failed = error != null;
+    return Scaffold(
+      body: SafeArea(
+        child: Center(
+          child: Padding(
+            padding: const EdgeInsets.all(32),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text('\u4e2d\u6587', style: theme.textTheme.displayMedium),
+                const SizedBox(height: 8),
+                Text('TOCFL Mandarin', style: theme.textTheme.titleLarge),
+                const SizedBox(height: 32),
+                if (failed) ...[
+                  Icon(Icons.error_outline, color: theme.colorScheme.error),
+                  const SizedBox(height: 12),
+                  Text(
+                    'Gagal menyiapkan data.',
+                    style: theme.textTheme.titleMedium,
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    '$error',
+                    textAlign: TextAlign.center,
+                    maxLines: 6,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.bodyMedium,
+                  ),
+                  const SizedBox(height: 20),
+                  FilledButton(
+                    onPressed: onRetry,
+                    child: const Text('Coba lagi'),
+                  ),
+                ] else ...[
+                  const CircularProgressIndicator(),
+                  const SizedBox(height: 20),
+                  Text(
+                    'Menyiapkan kosakata\u2026',
+                    style: theme.textTheme.titleMedium,
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    'Pertama kali dibuka bisa memakan beberapa detik.',
+                    textAlign: TextAlign.center,
+                    style: theme.textTheme.bodyMedium,
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 class MandarinApp extends StatelessWidget {
-  const MandarinApp({super.key});
+  const MandarinApp({super.key, this.home = const MainScreen()});
+
+  final Widget home;
 
   @override
   Widget build(BuildContext context) {
@@ -70,7 +176,7 @@ class MandarinApp extends StatelessWidget {
       themeMode: ThemeMode.system,
       theme: _theme(light),
       darkTheme: _theme(dark),
-      home: const MainScreen(),
+      home: home,
     );
   }
 
