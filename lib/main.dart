@@ -118,12 +118,13 @@ class _StartupScreen extends StatelessWidget {
                   const CircularProgressIndicator(),
                   const SizedBox(height: 20),
                   Text(
-                    'Menyiapkan kosakata\u2026',
+                    'Sedang melakukan update database',
+                    textAlign: TextAlign.center,
                     style: theme.textTheme.titleMedium,
                   ),
                   const SizedBox(height: 4),
                   Text(
-                    'Pertama kali dibuka bisa memakan beberapa detik.',
+                    'Tunggu sebentar, ini memerlukan waktu beberapa saat.',
                     textAlign: TextAlign.center,
                     style: theme.textTheme.bodyMedium,
                   ),
