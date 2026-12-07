@@ -29,6 +29,7 @@ ReviewEvent _event(
 );
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
   sqfliteFfiInit();
   databaseFactory = databaseFactoryFfi;
   final db = DatabaseHelper.instance;
@@ -235,6 +236,51 @@ void main() {
     });
   });
 
+  group('backfillMeaningsFromCsv', () {
+    late Database raw;
+    setUp(() async {
+      raw = await databaseFactoryFfi.openDatabase(
+        inMemoryDatabasePath,
+        options: OpenDatabaseOptions(singleInstance: false),
+      );
+      await db.useDatabaseForTest(raw);
+      Future<void> add(String h, String t, String py, String m) =>
+          raw.insert('vocabularies', {
+            'hanzi': h,
+            'traditionalHanzi': t,
+            'pinyin': py,
+            'meaning': m,
+            'category': 'TOCFL A1',
+          });
+      await add('发言', '發言', 'fāyán', '-'); // empty -> filled
+      await add('发', '髮', 'fà', 'hair (my own note)'); // edited -> kept
+      await add('发', '發', 'fā', ''); // empty string -> filled
+      await add('发', '發', 'fà', '-'); // other reading, not in csv -> kept
+    });
+    tearDown(() async {
+      db.resetForTest();
+      await raw.close();
+    });
+
+    test('fills only empty meanings, matching hanzi, traditional and pinyin',
+        () async {
+      const csv = 'hanzi,traditionalHanzi,pinyin,zhuyin,meaning,category\n'
+          '发言,發言,fāyán,,to speak,\n'
+          '发,髮,fà,,csv hair,\n'
+          '发,發,fā,,to send out,\n'
+          '发,發,fá,,wrong reading,\n';
+      final updated = await db.backfillMeaningsFromCsv(raw, csv);
+      expect(updated, 2);
+      final rows = await raw.query('vocabularies', orderBy: 'id');
+      expect(rows.map((r) => r['meaning']), [
+        'to speak',
+        'hair (my own note)',
+        'to send out',
+        '-',
+      ]);
+    });
+  });
+
   group('migration 8 -> 9', () {
     late Directory dir;
 
@@ -316,7 +362,7 @@ void main() {
       await old.close();
 
       final upgraded = await db.openAtPathForTest(path);
-      expect(await upgraded.getVersion(), 9);
+      expect(await upgraded.getVersion(), 10);
       final rows = await upgraded.query('vocab_progress', orderBy: 'vocab_id');
       expect(rows.map((r) => r['vocab_id']), [2, 3]);
       expect(rows[0]['wrong_streak'], 1);
@@ -393,7 +439,7 @@ void main() {
         await old.close();
 
         final upgraded = await db.openAtPathForTest(path);
-        expect(await upgraded.getVersion(), 9);
+        expect(await upgraded.getVersion(), 10);
 
         final vocab = await upgraded.query('vocabularies', orderBy: 'id');
         expect(vocab, hasLength(3));

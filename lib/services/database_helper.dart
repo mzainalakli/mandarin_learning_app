@@ -55,7 +55,7 @@ class DatabaseHelper {
     return databaseFactory.openDatabase(
       path,
       options: OpenDatabaseOptions(
-        version: 9,
+        version: 10,
         onCreate: (db, version) async {
           await _createTables(db);
           await _seedDatabase(db);
@@ -103,6 +103,19 @@ class DatabaseHelper {
             await db.execute(
               'DELETE FROM vocab_progress WHERE first_attempts = 0',
             );
+          }
+          if (oldVersion < 10) {
+            // Additive only: fills meanings that are still empty from the
+            // bundled CSV. Progress, libraries and edited meanings stay.
+            try {
+              await backfillMeaningsFromCsv(
+                db,
+                await rootBundle.loadString(_csvAsset),
+              );
+            } catch (_) {
+              // The asset is bundled, so this should not happen; never block
+              // opening the database over missing optional data.
+            }
           }
         },
       ),
@@ -263,6 +276,27 @@ class DatabaseHelper {
       batch.insert('vocabularies', vocab.toMap()..remove('id'));
     }
     await batch.commit(noResult: true);
+  }
+
+  /// Fills rows whose meaning is empty (or the '-' placeholder) from [csvData],
+  /// matching on hanzi + traditional hanzi + pinyin. Never overwrites a
+  /// meaning that already has text. Returns the number of rows updated.
+  @visibleForTesting
+  Future<int> backfillMeaningsFromCsv(Database db, String csvData) async {
+    final batch = db.batch();
+    for (final v in _parseCsvToVocabularies(csvData)) {
+      if (v.meaning.trim().isEmpty || v.meaning == '-') continue;
+      batch.update(
+        'vocabularies',
+        {'meaning': v.meaning},
+        where:
+            "hanzi = ? AND pinyin = ? AND IFNULL(traditionalHanzi, '') = ? "
+            "AND (TRIM(meaning) = '' OR meaning = '-')",
+        whereArgs: [v.hanzi, v.pinyin, v.traditionalHanzi ?? ''],
+      );
+    }
+    final results = await batch.commit();
+    return results.fold<int>(0, (sum, r) => sum + (r is int ? r : 0));
   }
 
   List<Vocabulary> _parseCsvToVocabularies(String csvData) {
