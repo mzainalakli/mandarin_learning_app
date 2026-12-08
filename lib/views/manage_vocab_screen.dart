@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:io';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
@@ -8,6 +7,7 @@ import 'package:provider/provider.dart';
 
 import '../core/responsive.dart';
 import '../models/vocabulary.dart';
+import '../services/file_save_service.dart';
 import '../models/library_list.dart';
 import '../providers/vocab_provider.dart';
 import '../services/database_helper.dart';
@@ -124,7 +124,7 @@ class _ManageVocabScreenState extends State<ManageVocabScreen> {
     await VocabDetailModal.show(
       context,
       vocab: vocab,
-      onVocabAddedToLibrary: () => setState(() {}),
+      onVocabAddedToLibrary: _loadLibraries,
     );
   }
 
@@ -137,7 +137,7 @@ class _ManageVocabScreenState extends State<ManageVocabScreen> {
       builder: (context) => _AddToLibraryBottomSheet(
         vocab: vocab,
         libraries: _libraries,
-        onVocabAdded: () => setState(() {}),
+        onVocabAdded: _loadLibraries,
       ),
     );
   }
@@ -221,18 +221,17 @@ class _ManageVocabScreenState extends State<ManageVocabScreen> {
     setState(() => _isExporting = true);
     try {
       final extension = xlsx ? 'xlsx' : 'csv';
-      final path = await FilePicker.platform.saveFile(
-        dialogTitle: 'Export vocabulary',
-        fileName: 'mandarin_vocabulary.$extension',
-        type: FileType.custom,
-        allowedExtensions: [extension],
-      );
-      if (path == null || !mounted) return;
       final vocabs = context.read<VocabProvider>().vocabs;
       final bytes = xlsx
           ? ExcelService.exportXlsx(vocabs)
           : ExcelService.exportCsv(vocabs);
-      await File(path).writeAsBytes(bytes, flush: true);
+      final saved = await FileSaveService.save(
+        dialogTitle: 'Export vocabulary',
+        fileName: 'mandarin_vocabulary.$extension',
+        extension: extension,
+        bytes: bytes,
+      );
+      if (!saved || !mounted) return;
       if (mounted) _showMessage('Vocabulary exported.');
     } catch (_) {
       if (mounted) _showMessage('Could not export vocabulary.');
@@ -245,14 +244,13 @@ class _ManageVocabScreenState extends State<ManageVocabScreen> {
     if (_isExporting) return;
     setState(() => _isExporting = true);
     try {
-      final path = await FilePicker.platform.saveFile(
+      final saved = await FileSaveService.save(
         dialogTitle: 'Save Excel template',
         fileName: 'mandarin_vocab_template.xlsx',
-        type: FileType.custom,
-        allowedExtensions: const ['xlsx'],
+        extension: 'xlsx',
+        bytes: ExcelService.createTemplate(),
       );
-      if (path == null) return;
-      await File(path).writeAsBytes(ExcelService.createTemplate(), flush: true);
+      if (!saved) return;
       if (mounted) _showMessage('Excel template saved.');
     } catch (_) {
       if (mounted) _showMessage('Could not save Excel template.');
@@ -687,7 +685,7 @@ Widget _buildListTab(
               const Padding(padding: EdgeInsets.only(right: 8)),
               ..._libraries.map(
                 (lib) => _CategoryChip(
-                  label: '📚 ${lib.name}',
+                  label: '📚 ${lib.name} (${lib.itemCount})',
                   selected: _filterCategory == 'Library: ${lib.name}',
                   onSelected: () => _onCategoryChanged('Library: ${lib.name}'),
                 ),
@@ -696,6 +694,25 @@ Widget _buildListTab(
           ],
         ),
       ),
+      if (_filterCategory.startsWith('Library: '))
+        Padding(
+          padding: EdgeInsets.fromLTRB(padding.left, 8, padding.right, 0),
+          child: Builder(
+            builder: (context) {
+              final name = _filterCategory.substring('Library: '.length);
+              final matches = _libraries.where((l) => l.name == name);
+              if (matches.isEmpty) return const SizedBox.shrink();
+              final lib = matches.first;
+              return Align(
+                alignment: Alignment.centerLeft,
+                child: Text(
+                  '${lib.itemCount} kosakata di library ini',
+                  style: Theme.of(context).textTheme.labelLarge,
+                ),
+              );
+            },
+          ),
+        ),
       const SizedBox(height: 12),
       Expanded(
         child: provider.isLoading
@@ -1108,7 +1125,10 @@ class _AddToLibraryBottomSheetState extends State<_AddToLibraryBottomSheet> {
   Widget build(BuildContext context) {
     final isSmallScreen = Responsive.isMobile(context);
 
-    return DraggableScrollableSheet(
+    // Keep the sheet above the keyboard, like the Library sheet does.
+    return Padding(
+      padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
+      child: DraggableScrollableSheet(
       initialChildSize: isSmallScreen ? 0.6 : 0.4,
       minChildSize: 0.3,
       maxChildSize: 0.8,
@@ -1130,7 +1150,12 @@ class _AddToLibraryBottomSheetState extends State<_AddToLibraryBottomSheet> {
               ),
             ),
             Padding(
-              padding: const EdgeInsets.all(20),
+              padding: EdgeInsets.fromLTRB(
+                20,
+                20,
+                20,
+                20 + Responsive.bottomSafeInset(context),
+              ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -1242,6 +1267,7 @@ class _AddToLibraryBottomSheetState extends State<_AddToLibraryBottomSheet> {
             ),
           ],
         ),
+      ),
       ),
     );
   }

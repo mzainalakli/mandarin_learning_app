@@ -3,10 +3,12 @@ import 'package:provider/provider.dart';
 
 import '../../controllers/menu_app_controller.dart';
 import '../../core/responsive.dart';
+import '../../models/stats_snapshot.dart';
 import '../../models/vocab_stats.dart';
 import '../../models/vocabulary.dart';
 import '../../providers/quiz_provider.dart';
 import '../../services/database_helper.dart';
+import '../../services/stats_repository.dart';
 
 class DashboardScreen extends StatefulWidget {
   const DashboardScreen({super.key});
@@ -17,6 +19,7 @@ class DashboardScreen extends StatefulWidget {
 
 class _DashboardScreenState extends State<DashboardScreen> {
   VocabStats _stats = const VocabStats.empty();
+  StatsSummary _summary = const StatsSummary.empty();
 
   @override
   void initState() {
@@ -31,6 +34,12 @@ class _DashboardScreenState extends State<DashboardScreen> {
     } catch (_) {
       // Keep the zeroed stats; the dashboard shortcuts still work.
     }
+    try {
+      final summary = await StatsRepository().loadSummary();
+      if (mounted) setState(() => _summary = summary);
+    } catch (_) {
+      // The progress card simply shows zeros.
+    }
   }
 
   @override
@@ -41,8 +50,10 @@ class _DashboardScreenState extends State<DashboardScreen> {
         band: _stats.cumulativeCount(band),
     };
 
+    final sectionGap = Responsive.sectionGap(context);
+
     return SingleChildScrollView(
-      padding: const EdgeInsets.all(24),
+      padding: EdgeInsets.all(Responsive.pagePadding(context)),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -61,10 +72,79 @@ class _DashboardScreenState extends State<DashboardScreen> {
             onSettings: () =>
                 menuController.selectMenu(MenuAppController.settingsIndex),
           ),
-          const SizedBox(height: 24),
+          SizedBox(height: sectionGap),
+          _ProgressCard(
+            summary: _summary,
+            onWeakWords: () => menuController.openQuiz(weakWords: true),
+            onStatistics: () =>
+                menuController.selectMenu(MenuAppController.statsIndex),
+          ),
+          SizedBox(height: sectionGap),
           _TOCFLProgressGrid(tocflCounts: tocflCounts),
-          const SizedBox(height: 24),
+          SizedBox(height: sectionGap),
           _PracticeModuleCards(),
+        ],
+      ),
+    );
+  }
+}
+
+/// Compact progress summary with shortcuts to the statistics screen and to
+/// weak-words practice.
+class _ProgressCard extends StatelessWidget {
+  const _ProgressCard({
+    required this.summary,
+    required this.onWeakWords,
+    required this.onStatistics,
+  });
+
+  final StatsSummary summary;
+  final VoidCallback onWeakWords;
+  final VoidCallback onStatistics;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final gap = Responsive.gap(context);
+    return ResponsiveCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text('Your progress', style: theme.textTheme.titleMedium),
+          SizedBox(height: gap),
+          Wrap(
+            spacing: gap * 2,
+            runSpacing: gap,
+            children: [
+              Text(
+                '${summary.streakDays}-day streak',
+                style: theme.textTheme.titleSmall,
+              ),
+              Text(
+                '${summary.answersToday} answers today',
+                style: theme.textTheme.titleSmall,
+              ),
+              Text(
+                '${summary.weakWords} weak words',
+                style: theme.textTheme.titleSmall,
+              ),
+            ],
+          ),
+          SizedBox(height: gap),
+          Wrap(
+            spacing: gap,
+            runSpacing: gap,
+            children: [
+              FilledButton(
+                onPressed: onWeakWords,
+                child: const Text('Practice weak words'),
+              ),
+              OutlinedButton(
+                onPressed: onStatistics,
+                child: const Text('View statistics'),
+              ),
+            ],
+          ),
         ],
       ),
     );
@@ -119,7 +199,9 @@ class _HeroCard extends StatelessWidget {
           ],
         ),
         child: Padding(
-          padding: const EdgeInsets.all(28),
+          padding: EdgeInsets.all(
+            Responsive.isCompact(context) ? Responsive.regularGap : 28,
+          ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -143,10 +225,12 @@ class _HeroCard extends StatelessWidget {
                 Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Expanded(child: _HeroCopy(
-                      wordCount: totalWords,
-                      firstBandWords: firstBandWords,
-                    )),
+                    Expanded(
+                      child: _HeroCopy(
+                        wordCount: totalWords,
+                        firstBandWords: firstBandWords,
+                      ),
+                    ),
                     const SizedBox(width: 24),
                     _HeroStats(
                       wordCount: totalWords,
@@ -250,10 +334,7 @@ class _HeroCopy extends StatelessWidget {
             label: Vocabulary.tocflCategories.first,
             value: '$firstBandWords',
           ),
-          _HeroMetric(
-            label: 'Deck ready',
-            value: wordCount > 0 ? 'Yes' : 'No',
-          ),
+          _HeroMetric(label: 'Deck ready', value: wordCount > 0 ? 'Yes' : 'No'),
         ],
       ),
     ],
@@ -473,44 +554,57 @@ class _TOCFLBandCard extends StatelessWidget {
             end: Alignment.bottomRight,
           ),
         ),
-        padding: const EdgeInsets.all(20),
+        padding: EdgeInsets.all(Responsive.innerCardPadding(context)),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                Text(
-                  category,
-                  style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                    color: Colors.white,
-                    fontWeight: FontWeight.w700,
+                Flexible(
+                  child: Text(
+                    category,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                      color: Colors.white,
+                      fontWeight: FontWeight.w700,
+                    ),
                   ),
                 ),
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 10,
-                    vertical: 4,
-                  ),
-                  decoration: BoxDecoration(
-                    color: Colors.white.withValues(alpha: 0.2),
-                    borderRadius: BorderRadius.circular(999),
-                  ),
-                  child: Text(
-                    '$wordCount words',
-                    style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                      color: Colors.white,
-                      fontWeight: FontWeight.w600,
+                const SizedBox(width: Responsive.compactGap),
+                Flexible(
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 4,
+                    ),
+                    decoration: BoxDecoration(
+                      color: Colors.white.withValues(alpha: 0.2),
+                      borderRadius: BorderRadius.circular(999),
+                    ),
+                    child: Text(
+                      '$wordCount words',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                        color: Colors.white,
+                        fontWeight: FontWeight.w600,
+                      ),
                     ),
                   ),
                 ),
               ],
             ),
             const Spacer(),
-            Text(
-              wordCount == 0 ? 'Not loaded' : '$wordCount vocabulary items',
-              style: Theme.of(context).textTheme.bodyMedium
-                  ?.copyWith(color: Colors.white.withValues(alpha: 0.9)),
+            FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: Alignment.centerLeft,
+              child: Text(
+                wordCount == 0 ? 'Not loaded' : '$wordCount vocabulary items',
+                style: Theme.of(context).textTheme.bodyMedium
+                    ?.copyWith(color: Colors.white.withValues(alpha: 0.9)),
+              ),
             ),
             const SizedBox(height: 12),
             LinearProgressIndicator(
@@ -538,16 +632,23 @@ class _PracticeModuleCards extends StatelessWidget {
       children: [
         Row(
           children: [
-            Text(
-              'Practice Modules',
-              style: Theme.of(context).textTheme.headlineSmall
-                  ?.copyWith(fontWeight: FontWeight.w700),
+            Flexible(
+              child: Text(
+                'Practice Modules',
+                style: Theme.of(context).textTheme.headlineSmall
+                    ?.copyWith(fontWeight: FontWeight.w700),
+              ),
             ),
-            const Spacer(),
-            Text(
-              'Select a module to begin',
-              style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                color: Theme.of(context).colorScheme.onSurfaceVariant,
+            const SizedBox(width: Responsive.compactGap),
+            Flexible(
+              child: Text(
+                'Select a module to begin',
+                textAlign: TextAlign.end,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                  color: Theme.of(context).colorScheme.onSurfaceVariant,
+                ),
               ),
             ),
           ],
@@ -641,7 +742,7 @@ class _ModuleBentoCard extends StatelessWidget {
           end: Alignment.bottomRight,
         ),
       ),
-      padding: const EdgeInsets.all(20),
+      padding: EdgeInsets.all(Responsive.innerCardPadding(context)),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [

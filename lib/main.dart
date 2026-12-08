@@ -6,9 +6,11 @@ import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 import 'controllers/menu_app_controller.dart';
 import 'providers/quiz_provider.dart';
+import 'providers/stats_provider.dart';
 import 'providers/settings_provider.dart';
 import 'providers/vocab_provider.dart';
 import 'screens/main/main_screen.dart';
+import 'services/database_helper.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -16,21 +18,134 @@ Future<void> main() async {
     sqfliteFfiInit();
     databaseFactory = databaseFactoryFfi;
   }
-  final settingsProvider = SettingsProvider();
-  await settingsProvider.load();
-  final vocabProvider = VocabProvider();
-  await vocabProvider.initialize();
-  runApp(
-    MultiProvider(
+  // Show something right away: opening the database can take a while when it
+  // is created or updated, and nothing is drawn until runApp is called.
+  runApp(const _Bootstrap());
+}
+
+class _Bootstrap extends StatefulWidget {
+  const _Bootstrap();
+
+  @override
+  State<_Bootstrap> createState() => _BootstrapState();
+}
+
+class _BootstrapState extends State<_Bootstrap> {
+  SettingsProvider? _settings;
+  VocabProvider? _vocab;
+  Object? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _start();
+  }
+
+  Future<void> _start() async {
+    try {
+      final settings = SettingsProvider();
+      await settings.load();
+      final vocab = VocabProvider();
+      await vocab.initialize();
+      if (!mounted) return;
+      setState(() {
+        _settings = settings;
+        _vocab = vocab;
+      });
+    } catch (e) {
+      if (mounted) setState(() => _error = e);
+    }
+  }
+
+  void _retry() {
+    setState(() => _error = null);
+    _start();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final vocab = _vocab;
+    final settings = _settings;
+    if (vocab == null || settings == null) {
+      return _StartupScreen(error: _error, onRetry: _retry);
+    }
+    return MultiProvider(
       providers: [
-        ChangeNotifierProvider.value(value: vocabProvider),
+        ChangeNotifierProvider.value(value: vocab),
         ChangeNotifierProvider(create: (_) => QuizProvider()),
+        ChangeNotifierProvider(create: (_) => StatsProvider()),
         ChangeNotifierProvider(create: (_) => MenuAppController()),
-        ChangeNotifierProvider.value(value: settingsProvider),
+        ChangeNotifierProvider.value(value: settings),
       ],
       child: const MandarinApp(),
-    ),
-  );
+    );
+  }
+}
+
+class _StartupScreen extends StatelessWidget {
+  const _StartupScreen({required this.error, required this.onRetry});
+
+  final Object? error;
+  final VoidCallback onRetry;
+
+  @override
+  Widget build(BuildContext context) {
+    const crimson = Color(0xFF9D1F3C);
+    ThemeData theme(Brightness b) => ThemeData(
+      useMaterial3: true,
+      colorScheme: ColorScheme.fromSeed(seedColor: crimson, brightness: b),
+    );
+    return MaterialApp(
+      debugShowCheckedModeBanner: false,
+      themeMode: ThemeMode.system,
+      theme: theme(Brightness.light),
+      darkTheme: theme(Brightness.dark),
+      home: Scaffold(
+        body: Center(
+          child: Padding(
+            padding: const EdgeInsets.all(32),
+            child: error != null
+                ? Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Icon(Icons.error_outline, size: 48),
+                      const SizedBox(height: 16),
+                      const Text(
+                        'Aplikasi gagal dimuat. Coba lagi.',
+                        textAlign: TextAlign.center,
+                      ),
+                      const SizedBox(height: 16),
+                      FilledButton(
+                        onPressed: onRetry,
+                        child: const Text('Coba lagi'),
+                      ),
+                    ],
+                  )
+                : Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const CircularProgressIndicator(),
+                      ValueListenableBuilder<bool>(
+                        valueListenable: DatabaseHelper.instance.isUpdating,
+                        builder: (context, updating, _) => updating
+                            ? const Padding(
+                                padding: EdgeInsets.only(top: 24),
+                                child: Text(
+                                  'Sedang memperbarui database.\n'
+                                  'Tunggu sebentar, ini memerlukan waktu '
+                                  'beberapa saat.',
+                                  textAlign: TextAlign.center,
+                                ),
+                              )
+                            : const SizedBox.shrink(),
+                      ),
+                    ],
+                  ),
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 class MandarinApp extends StatelessWidget {
