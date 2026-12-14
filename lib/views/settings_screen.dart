@@ -50,6 +50,16 @@ class SettingsScreen extends StatelessWidget {
                   settings.setTimerDurationSeconds(value.round()),
             ),
           ],
+          const SizedBox(height: 8),
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('Tampilkan Pinyin di Bacaan'),
+            subtitle: const Text(
+              'Mati secara bawaan, seperti soal TOCFL yang tanpa Pinyin.',
+            ),
+            value: settings.showReadingPinyin,
+            onChanged: settings.setShowReadingPinyin,
+          ),
         ],
       ),
     );

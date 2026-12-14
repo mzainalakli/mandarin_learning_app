@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 
 import '../models/vocabulary.dart';
 import '../services/database_helper.dart';
+import '../services/progress_repository.dart';
 
 enum QuizModule {
   pinyinToHanziAndMeaning,
@@ -17,11 +18,20 @@ enum QuizAnswerMode { multipleChoice, essay }
 
 typedef ReviewRecorder = Future<void> Function(int vocabId, bool correct);
 
+/// Loads the words of a "Kata Lemah" session.
+typedef WeakVocabularyLoader = Future<List<Vocabulary>> Function(int limit);
+
 class QuizProvider extends ChangeNotifier {
-  QuizProvider({ReviewRecorder? recordReview, Random? random})
-    : _recordReview =
-          recordReview ?? DatabaseHelper.instance.updateReviewStats,
-      _rng = random ?? Random();
+  QuizProvider({
+    ReviewRecorder? recordReview,
+    WeakVocabularyLoader? loadWeakVocabulary,
+    Random? random,
+  }) : _recordReview = recordReview ?? ProgressRepository.instance.recordQuiz,
+       _loadWeakVocabulary =
+           loadWeakVocabulary ??
+           ((limit) =>
+               ProgressRepository.instance.weakSessionVocabulary(limit: limit)),
+       _rng = random ?? Random();
 
   /// Words loaded for a "no limit" session; the pool is replayed in rounds.
   static const endlessPoolSize = 1000;
@@ -31,6 +41,7 @@ class QuizProvider extends ChangeNotifier {
   static const maxReviewLaterPerWord = 3;
 
   final ReviewRecorder _recordReview;
+  final WeakVocabularyLoader _loadWeakVocabulary;
   final Random _rng;
 
   QuizModule _module = QuizModule.pinyinToHanziAndMeaning;
@@ -98,8 +109,12 @@ class QuizProvider extends ChangeNotifier {
   // Track current quiz source for reference
   String? _currentCategory;
   int? _currentLibraryId;
+  bool _isWeakSession = false;
   String? get currentCategory => _currentCategory;
   int? get currentLibraryId => _currentLibraryId;
+
+  /// True for a "Kata Lemah" session (weak, due and new words).
+  bool get isWeakSession => _isWeakSession;
 
   String get questionText {
     final current = _current;
@@ -152,6 +167,7 @@ class QuizProvider extends ChangeNotifier {
   }) async {
     _currentCategory = category;
     _currentLibraryId = null;
+    _isWeakSession = false;
     final vocabs = await DatabaseHelper.instance.getQuizVocabulary(
       category: category,
       limit: sessionSize ?? endlessPoolSize,
@@ -172,10 +188,31 @@ class QuizProvider extends ChangeNotifier {
   }) async {
     _currentCategory = null;
     _currentLibraryId = libraryId;
+    _isWeakSession = false;
     final vocabs = await DatabaseHelper.instance.getQuizVocabularyFromLibrary(
       libraryId: libraryId,
       limit: sessionSize ?? endlessPoolSize,
     );
+    _initQuiz(
+      vocabs,
+      module: module,
+      answerMode: answerMode,
+      sessionSize: sessionSize,
+    );
+  }
+
+  /// Starts a session from the learner's weak words, words due for review
+  /// and a few new ones. The deck can be empty when nothing is tracked yet;
+  /// check [totalCount] before showing the session.
+  Future<void> startWeakQuiz({
+    required QuizModule module,
+    required QuizAnswerMode answerMode,
+    int? sessionSize = 20,
+  }) async {
+    _currentCategory = null;
+    _currentLibraryId = null;
+    _isWeakSession = true;
+    final vocabs = await _loadWeakVocabulary(sessionSize ?? endlessPoolSize);
     _initQuiz(
       vocabs,
       module: module,
@@ -192,6 +229,7 @@ class QuizProvider extends ChangeNotifier {
   }) {
     _currentCategory = null;
     _currentLibraryId = null;
+    _isWeakSession = false;
     _initQuiz(
       vocabs,
       module: module,

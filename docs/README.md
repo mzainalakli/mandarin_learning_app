@@ -17,6 +17,7 @@ TOCFL Mandarin is an offline, cross-platform Flutter app for learning **Traditio
 |---|---|
 | [Getting started](getting-started.md) | install prerequisites, run, test and build the app |
 | [User guide](user-guide.md) | learn what every screen does and how to study with the app |
+| [Reading and weak words](reading-and-weak-words.md) | read texts, tap unknown words and practise them with spaced repetition |
 | [Quiz engine](quiz-engine.md) | understand quiz modules, answer modes, the pass queue, the timer and scoring |
 | [Import & export](import-export.md) | prepare XLSX/CSV/JSON files, understand header aliases and category rules |
 | [Data & database](data-and-database.md) | see the schema, migrations, the bundled dataset and how it is seeded |

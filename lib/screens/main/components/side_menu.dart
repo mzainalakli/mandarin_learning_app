@@ -25,6 +25,12 @@ class _SideMenuState extends State<SideMenu> {
       index: 1,
     ),
     _MenuItem(
+      title: 'Bacaan',
+      icon: Icons.auto_stories_outlined,
+      selectedIcon: Icons.auto_stories,
+      index: 7,
+    ),
+    _MenuItem(
       title: 'Bopomofo Training',
       icon: Icons.translate_outlined,
       selectedIcon: Icons.translate,

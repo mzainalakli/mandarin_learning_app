@@ -4,8 +4,10 @@ import 'package:provider/provider.dart';
 import '../../controllers/menu_app_controller.dart';
 import '../../models/library_list.dart';
 import '../../models/vocabulary.dart';
+import '../../models/word_progress.dart';
 import '../../providers/quiz_provider.dart';
 import '../../services/database_helper.dart';
+import '../../services/progress_repository.dart';
 import '../../widgets/custom_app_bar.dart';
 import '../../widgets/session_options.dart';
 import 'quiz_launcher.dart';
@@ -20,6 +22,7 @@ class QuizModeSelectionScreen extends StatefulWidget {
 
 class _QuizModeSelectionScreenState extends State<QuizModeSelectionScreen> {
   static const _libraryPrefix = 'library:';
+  static const _weakSelection = 'weak';
   static const _modules = [
     (QuizModule.pinyinToHanziAndMeaning, 'Pinyin → Hanzi + Meaning'),
     (QuizModule.hanziToPinyinAndMeaning, 'Hanzi → Pinyin + Meaning'),
@@ -29,6 +32,7 @@ class _QuizModeSelectionScreenState extends State<QuizModeSelectionScreen> {
   late QuizModule _module;
   String _selection = 'All';
   List<LibraryList> _libraries = [];
+  ProgressSummary _summary = const ProgressSummary.empty();
   bool _starting = false;
 
   @override
@@ -38,7 +42,9 @@ class _QuizModeSelectionScreenState extends State<QuizModeSelectionScreen> {
     _module = menu.quizModule;
     final library = menu.quizLibrary;
     if (library != null) _selection = '$_libraryPrefix${library.id}';
+    if (menu.quizWeak) _selection = _weakSelection;
     _loadLibraries();
+    _loadSummary();
   }
 
   Future<void> _loadLibraries() async {
@@ -47,6 +53,15 @@ class _QuizModeSelectionScreenState extends State<QuizModeSelectionScreen> {
       if (mounted) setState(() => _libraries = libs);
     } catch (_) {
       // Keep the list empty; the quiz still works with TOCFL categories.
+    }
+  }
+
+  Future<void> _loadSummary() async {
+    try {
+      final summary = await ProgressRepository.instance.summary();
+      if (mounted) setState(() => _summary = summary);
+    } catch (_) {
+      // The weak-words entry still works without its count.
     }
   }
 
@@ -64,6 +79,7 @@ class _QuizModeSelectionScreenState extends State<QuizModeSelectionScreen> {
         answerMode: answerMode,
         category: _selection,
         libraryId: _libraryId,
+        weak: _selection == _weakSelection,
       );
     } finally {
       if (mounted) setState(() => _starting = false);
@@ -73,6 +89,12 @@ class _QuizModeSelectionScreenState extends State<QuizModeSelectionScreen> {
   @override
   Widget build(BuildContext context) {
     final items = <DropdownMenuItem<String>>[
+      DropdownMenuItem(
+        value: _weakSelection,
+        child: Text(
+          'Kata Lemah (${_summary.weak} lemah, ${_summary.due} jatuh tempo)',
+        ),
+      ),
       for (final category in Vocabulary.allCategoriesForFilter)
         DropdownMenuItem(value: category, child: Text(category)),
       for (final library in _libraries)
@@ -152,8 +174,7 @@ class _QuizModeSelectionScreenState extends State<QuizModeSelectionScreen> {
               const SizedBox(height: 18),
               AnswerModeCard(
                 title: 'Multiple Choice Mode',
-                subtitle:
-                    'Interactive 4-option quiz with instant feedback, pass support, and timer-based pace control.',
+                subtitle: 'Interactive 4-option quiz with instant feedback, pass support, and timer-based pace control.',
                 icon: Icons.check_circle_outline,
                 color: colors.primaryContainer,
                 onTap: _starting
@@ -162,8 +183,7 @@ class _QuizModeSelectionScreenState extends State<QuizModeSelectionScreen> {
               ),
               AnswerModeCard(
                 title: 'Essay / Flashcard Mode',
-                subtitle:
-                    'Think first, reveal the answer card, then Got It or Review Later — a word you review later comes back among the unseen ones.',
+                subtitle: 'Think first, reveal the answer card, then Got It or Review Later — a word you review later comes back among the unseen ones.',
                 icon: Icons.style_outlined,
                 color: colors.tertiaryContainer,
                 onTap: _starting ? null : () => _start(QuizAnswerMode.essay),

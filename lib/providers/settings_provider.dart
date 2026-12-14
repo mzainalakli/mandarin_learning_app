@@ -12,6 +12,7 @@ class SettingsProvider extends ChangeNotifier {
   static const _timerEnabledKey = 'isTimerEnabled';
   static const _timerDurationKey = 'timerDurationSeconds';
   static const _sessionSizeKey = 'sessionSize';
+  static const _showReadingPinyinKey = 'showPinyinInReading';
   static const _noLimitStored = 0;
 
   bool _isMultipleChoice = true;
@@ -23,6 +24,11 @@ class SettingsProvider extends ChangeNotifier {
   int _timerDurationSeconds = 10;
   int get timerDurationSeconds => _timerDurationSeconds;
 
+  /// Whether the reading sheet shows Pinyin. Off by default: the TOCFL
+  /// exam has none.
+  bool _showReadingPinyin = false;
+  bool get showReadingPinyin => _showReadingPinyin;
+
   int? _sessionSize = defaultSessionSize;
 
   /// Number of questions per session, or `null` for "no limit".
@@ -32,6 +38,7 @@ class SettingsProvider extends ChangeNotifier {
     final preferences = await SharedPreferences.getInstance();
     _isMultipleChoice = preferences.getBool(_multipleChoiceKey) ?? true;
     _isTimerEnabled = preferences.getBool(_timerEnabledKey) ?? false;
+    _showReadingPinyin = preferences.getBool(_showReadingPinyinKey) ?? false;
     _timerDurationSeconds = _normalizeDuration(
       preferences.getInt(_timerDurationKey) ?? 10,
     );
@@ -63,6 +70,13 @@ class SettingsProvider extends ChangeNotifier {
     notifyListeners();
     final preferences = await SharedPreferences.getInstance();
     await preferences.setInt(_timerDurationKey, _timerDurationSeconds);
+  }
+
+  Future<void> setShowReadingPinyin(bool value) async {
+    _showReadingPinyin = value;
+    notifyListeners();
+    final preferences = await SharedPreferences.getInstance();
+    await preferences.setBool(_showReadingPinyinKey, value);
   }
 
   /// Sets the questions per session; `null` means no limit.

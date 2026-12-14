@@ -423,4 +423,57 @@ void _pinyinToHanziTests() {
       expect(quiz.optionText(quiz.options.first), contains('—'));
     });
   });
+  group('weak-word session', () {
+    test('uses the weak loader, asks for the session size and is flagged', () async {
+      final recorder = _Recorder();
+      int? askedFor;
+      final quiz = QuizProvider(
+        recordReview: recorder.call,
+        loadWeakVocabulary: (limit) async {
+          askedFor = limit;
+          return _vocabs(3);
+        },
+        random: Random(1),
+      );
+      await quiz.startWeakQuiz(
+        module: QuizModule.hanziToMeaning,
+        answerMode: QuizAnswerMode.essay,
+        sessionSize: 5,
+      );
+      expect(askedFor, 5);
+      expect(quiz.isWeakSession, isTrue);
+      expect(quiz.totalCount, 3);
+      expect(quiz.currentLibraryId, isNull);
+    });
+
+    test('an empty deck finishes at once', () async {
+      final quiz = QuizProvider(
+        recordReview: (_, _) async {},
+        loadWeakVocabulary: (_) async => [],
+      );
+      await quiz.startWeakQuiz(
+        module: QuizModule.hanziToMeaning,
+        answerMode: QuizAnswerMode.multipleChoice,
+      );
+      expect(quiz.totalCount, 0);
+      expect(quiz.quizFinished, isTrue);
+    });
+
+    test('a normal session clears the weak flag', () async {
+      final quiz = QuizProvider(
+        recordReview: (_, _) async {},
+        loadWeakVocabulary: (_) async => _vocabs(2),
+      );
+      await quiz.startWeakQuiz(
+        module: QuizModule.hanziToMeaning,
+        answerMode: QuizAnswerMode.essay,
+      );
+      quiz.startNewQuiz(
+        _vocabs(2),
+        module: QuizModule.hanziToMeaning,
+        answerMode: QuizAnswerMode.essay,
+      );
+      expect(quiz.isWeakSession, isFalse);
+    });
+  });
 }

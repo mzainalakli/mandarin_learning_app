@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:csv/csv.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
@@ -7,12 +9,16 @@ import 'package:sqflite/sqflite.dart';
 import '../models/vocab_stats.dart';
 import '../models/vocabulary.dart';
 import '../models/library_list.dart';
+import '../models/reading_text.dart';
 import '../utils/pinyin_zhuyin.dart';
+import '../utils/vocab_uid.dart';
 
 class DatabaseHelper {
   DatabaseHelper._();
   static final DatabaseHelper instance = DatabaseHelper._();
   static const _csvAsset = 'assets/data/mandarin_vocabulary.csv';
+  static const _readingsAsset = 'assets/data/readings.json';
+  static const schemaVersion = 8;
 
   Database? _db;
 
@@ -36,12 +42,20 @@ class DatabaseHelper {
     return databaseFactory.openDatabase(
       path,
       options: OpenDatabaseOptions(
-        version: 7,
+        version: schemaVersion,
+        // SQLite ignores foreign keys unless asked, so ON DELETE CASCADE
+        // on library_vocab_items never ran.
+        onConfigure: (db) => db.execute('PRAGMA foreign_keys = ON'),
         onCreate: (db, version) async {
           await _createTables(db);
           await _seedDatabase(db);
         },
         onUpgrade: (db, oldVersion, newVersion) async {
+          // Before any step below re-seeds the table, so seeded rows can
+          // carry their uid.
+          if (oldVersion < 8) {
+            await _ensureUidColumn(db);
+          }
           if (oldVersion < 2) {
             await db.execute(
               'ALTER TABLE vocabularies ADD COLUMN reviewCount INTEGER NOT NULL DEFAULT 0',
@@ -73,6 +87,10 @@ class DatabaseHelper {
           if (oldVersion < 7) {
             await _createLibraryTables(db);
           }
+          if (oldVersion < 8) {
+            await _backfillUids(db);
+            await _createProgressTables(db);
+          }
         },
       ),
     );
@@ -90,10 +108,103 @@ class DatabaseHelper {
         category TEXT NOT NULL,
         reviewCount INTEGER NOT NULL DEFAULT 0,
         correctCount INTEGER NOT NULL DEFAULT 0,
-        lastReviewed TEXT NOT NULL DEFAULT ''
+        lastReviewed TEXT NOT NULL DEFAULT '',
+        uid TEXT
       )
     ''');
+    await db.execute(
+      'CREATE UNIQUE INDEX IF NOT EXISTS idx_vocabularies_uid ON vocabularies(uid)',
+    );
     await _createLibraryTables(db);
+    await _createProgressTables(db);
+  }
+
+  /// Progress, history and reading texts. Progress is keyed on
+  /// `vocabularies.uid` (not its id) so it survives a re-seed.
+  Future<void> _createProgressTables(Database db) async {
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS word_progress (
+        uid TEXT PRIMARY KEY,
+        box INTEGER NOT NULL DEFAULT 0,
+        fail_count INTEGER NOT NULL DEFAULT 0,
+        pass_count INTEGER NOT NULL DEFAULT 0,
+        streak INTEGER NOT NULL DEFAULT 0,
+        lapses INTEGER NOT NULL DEFAULT 0,
+        soft_count INTEGER NOT NULL DEFAULT 0,
+        due_at TEXT NOT NULL,
+        last_result_at TEXT,
+        weak_since TEXT,
+        is_leech INTEGER NOT NULL DEFAULT 0
+      )
+    ''');
+    await db.execute(
+      'CREATE INDEX IF NOT EXISTS idx_word_progress_box_due ON word_progress(box, due_at)',
+    );
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS review_events (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        uid TEXT NOT NULL,
+        at TEXT NOT NULL,
+        source TEXT NOT NULL,
+        result TEXT NOT NULL,
+        module TEXT,
+        text_id INTEGER,
+        latency_ms INTEGER,
+        prev_json TEXT
+      )
+    ''');
+    await db.execute(
+      'CREATE INDEX IF NOT EXISTS idx_review_events_uid ON review_events(uid, id)',
+    );
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS reading_texts (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        title TEXT NOT NULL,
+        body TEXT NOT NULL,
+        level TEXT NOT NULL DEFAULT '',
+        source TEXT NOT NULL DEFAULT 'import',
+        created_at TEXT NOT NULL
+      )
+    ''');
+  }
+
+  Future<void> _ensureUidColumn(Database db) async {
+    final columns = await db.rawQuery('PRAGMA table_info(vocabularies)');
+    if (columns.any((column) => column['name'] == 'uid')) return;
+    await db.execute('ALTER TABLE vocabularies ADD COLUMN uid TEXT');
+  }
+
+  /// Gives every row without a uid one, in id order (the order the CSV was
+  /// seeded in), then makes uids unique.
+  Future<void> _backfillUids(Database db) async {
+    final rows = await db.rawQuery(
+      'SELECT id, hanzi, traditionalHanzi, pinyin, uid FROM vocabularies ORDER BY id',
+    );
+    final allocator = UidAllocator([
+      for (final row in rows)
+        if (row['uid'] != null) row['uid'] as String,
+    ]);
+    final batch = db.batch();
+    for (final row in rows) {
+      if (row['uid'] != null) continue;
+      final uid = allocator.allocate(
+        vocabUidBase(
+          hanzi: row['hanzi'] as String,
+          traditionalHanzi: row['traditionalHanzi'] as String?,
+          pinyin: row['pinyin'] as String,
+        ),
+      );
+      batch.update(
+        'vocabularies',
+        {'uid': uid},
+        where: 'id = ?',
+        whereArgs: [row['id']],
+      );
+    }
+    await batch.commit(noResult: true);
+    await db.execute(
+      'CREATE UNIQUE INDEX IF NOT EXISTS idx_vocabularies_uid ON vocabularies(uid)',
+    );
   }
 
   Future<void> _createLibraryTables(Database db) async {
@@ -168,7 +279,7 @@ class DatabaseHelper {
     if (count > 0) return;
 
     final csvData = await rootBundle.loadString(_csvAsset);
-    final vocabs = _parseCsvToVocabularies(csvData);
+    final vocabs = withUids(_parseCsvToVocabularies(csvData));
 
     if (vocabs.isEmpty) return;
 
@@ -177,6 +288,36 @@ class DatabaseHelper {
       batch.insert('vocabularies', vocab.toMap()..remove('id'));
     }
     await batch.commit(noResult: true);
+  }
+
+  /// Gives each word a uid, numbering duplicates in list order.
+  @visibleForTesting
+  static List<Vocabulary> withUids(
+    List<Vocabulary> vocabs, [
+    UidAllocator? allocator,
+  ]) {
+    final uids = allocator ?? UidAllocator();
+    return [
+      for (final vocab in vocabs)
+        vocab.uid != null
+            ? vocab
+            : vocab.copyWith(
+                uid: uids.allocate(
+                  vocabUidBase(
+                    hanzi: vocab.hanzi,
+                    traditionalHanzi: vocab.traditionalHanzi,
+                    pinyin: vocab.pinyin,
+                  ),
+                ),
+              ),
+    ];
+  }
+
+  Future<UidAllocator> _existingUids(DatabaseExecutor db) async {
+    final rows = await db.rawQuery(
+      'SELECT uid FROM vocabularies WHERE uid IS NOT NULL',
+    );
+    return UidAllocator([for (final row in rows) row['uid'] as String]);
   }
 
   List<Vocabulary> _parseCsvToVocabularies(String csvData) {
@@ -265,8 +406,10 @@ class DatabaseHelper {
   }
 
   Future<int> insertVocab(Vocabulary vocab) async {
-    final map = vocab.toMap()..remove('id');
-    return (await database).insert('vocabularies', map);
+    final db = await database;
+    final withUid = withUids([vocab], await _existingUids(db)).single;
+    final map = withUid.toMap()..remove('id');
+    return db.insert('vocabularies', map);
   }
 
   Future<List<Vocabulary>> getAllVocabularies() async {
@@ -375,8 +518,10 @@ class DatabaseHelper {
 
   Future<void> insertBatch(List<Vocabulary> vocabs) async {
     if (vocabs.isEmpty) return;
-    final batch = (await database).batch();
-    for (final vocab in vocabs) {
+    final db = await database;
+    final numbered = withUids(vocabs, await _existingUids(db));
+    final batch = db.batch();
+    for (final vocab in numbered) {
       batch.insert('vocabularies', vocab.toMap()..remove('id'));
     }
     await batch.commit(noResult: true);
@@ -518,6 +663,76 @@ class DatabaseHelper {
     return vocabs;
   }
 
+  /// Every word, unpaged. Used to build the reading tokenizer.
+  Future<List<Vocabulary>> getAllVocabulariesUnpaged() async {
+    final db = await database;
+    final maps = await db.query('vocabularies', orderBy: 'id');
+    return maps.map(Vocabulary.fromMap).toList();
+  }
+
+  /// Ids of every word that is in at least one of the learner's libraries.
+  Future<Set<int>> getAllLibraryVocabIds() async {
+    final db = await database;
+    final rows = await db.rawQuery(
+      'SELECT DISTINCT vocab_id FROM library_vocab_items',
+    );
+    return {for (final row in rows) row['vocab_id'] as int};
+  }
+
+  // ===== READING TEXTS =====
+
+  Future<int> insertReadingText(ReadingText text) async {
+    final map = text.toMap()..remove('id');
+    return (await database).insert('reading_texts', map);
+  }
+
+  Future<List<ReadingText>> getReadingTexts() async {
+    final maps = await (await database).query(
+      'reading_texts',
+      orderBy: "CASE source WHEN 'bundled' THEN 0 ELSE 1 END, id",
+    );
+    return maps.map(ReadingText.fromMap).toList();
+  }
+
+  Future<int> deleteReadingText(int id) async => (await database).delete(
+    'reading_texts',
+    where: 'id = ? AND source != ?',
+    whereArgs: [id, ReadingText.bundledSource],
+  );
+
+  /// Adds the bundled stories that are not in the table yet (matched by
+  /// title). Bundled stories cannot be deleted, so they never come back
+  /// after the learner removes them.
+  Future<void> ensureBundledReadings() async {
+    final db = await database;
+    final existing = {
+      for (final row in await db.query(
+        'reading_texts',
+        columns: ['title'],
+        where: 'source = ?',
+        whereArgs: [ReadingText.bundledSource],
+      ))
+        row['title'] as String,
+    };
+    final json = jsonDecode(await rootBundle.loadString(_readingsAsset));
+    final batch = db.batch();
+    for (final item in json as List<dynamic>) {
+      final map = item as Map<String, dynamic>;
+      final title = map['title'] as String;
+      if (existing.contains(title)) continue;
+      batch.insert(
+        'reading_texts',
+        ReadingText(
+          title: title,
+          body: map['body'] as String,
+          level: (map['level'] as String?) ?? '',
+          source: ReadingText.bundledSource,
+        ).toMap()..remove('id'),
+      );
+    }
+    await batch.commit(noResult: true);
+  }
+
   // ===== LIBRARY METHODS =====
 
   Future<int> createLibrary(String name) async {
@@ -558,11 +773,10 @@ class DatabaseHelper {
 
   Future<int> addVocabToLibrary(int libraryId, int vocabId) async {
     final db = await database;
-    return db.insert(
-      'library_vocab_items',
-      {'library_id': libraryId, 'vocab_id': vocabId},
-      conflictAlgorithm: ConflictAlgorithm.ignore,
-    );
+    return db.insert('library_vocab_items', {
+      'library_id': libraryId,
+      'vocab_id': vocabId,
+    }, conflictAlgorithm: ConflictAlgorithm.ignore);
   }
 
   /// Adds the words in one transaction and returns how many were actually
@@ -582,11 +796,10 @@ class DatabaseHelper {
       final before = await count();
       final batch = txn.batch();
       for (final vocabId in vocabIds) {
-        batch.insert(
-          'library_vocab_items',
-          {'library_id': libraryId, 'vocab_id': vocabId},
-          conflictAlgorithm: ConflictAlgorithm.ignore,
-        );
+        batch.insert('library_vocab_items', {
+          'library_id': libraryId,
+          'vocab_id': vocabId,
+        }, conflictAlgorithm: ConflictAlgorithm.ignore);
       }
       await batch.commit(noResult: true);
       return await count() - before;
@@ -617,31 +830,43 @@ class DatabaseHelper {
     return vocabIds.length;
   }
 
-  Future<List<Vocabulary>> getLibraryVocabularies(int libraryId, {int limit = 10000}) async {
+  Future<List<Vocabulary>> getLibraryVocabularies(
+    int libraryId, {
+    int limit = 10000,
+  }) async {
     final db = await database;
-    final maps = await db.rawQuery('''
+    final maps = await db.rawQuery(
+      '''
       SELECT v.* FROM vocabularies v
       JOIN library_vocab_items lvi ON v.id = lvi.vocab_id
       WHERE lvi.library_id = ?
       ORDER BY v.category, v.hanzi
       LIMIT ?
-    ''', [libraryId, limit]);
+    ''',
+      [libraryId, limit],
+    );
     return maps.map(Vocabulary.fromMap).toList();
   }
 
   Future<int> getLibraryVocabulariesCount(int libraryId) async {
     final db = await database;
-    final result = await db.rawQuery('''
+    final result = await db.rawQuery(
+      '''
       SELECT COUNT(*) as count FROM library_vocab_items WHERE library_id = ?
-    ''', [libraryId]);
+    ''',
+      [libraryId],
+    );
     return result.first['count'] as int;
   }
 
   Future<bool> isVocabInLibrary(int libraryId, int vocabId) async {
     final db = await database;
-    final result = await db.rawQuery('''
+    final result = await db.rawQuery(
+      '''
       SELECT 1 FROM library_vocab_items WHERE library_id = ? AND vocab_id = ?
-    ''', [libraryId, vocabId]);
+    ''',
+      [libraryId, vocabId],
+    );
     return result.isNotEmpty;
   }
 
@@ -650,13 +875,16 @@ class DatabaseHelper {
     required int limit,
   }) async {
     final db = await database;
-    final maps = await db.rawQuery('''
+    final maps = await db.rawQuery(
+      '''
       SELECT v.* FROM vocabularies v
       JOIN library_vocab_items lvi ON v.id = lvi.vocab_id
       WHERE lvi.library_id = ?
       ORDER BY RANDOM()
       LIMIT ?
-    ''', [libraryId, limit]);
+    ''',
+      [libraryId, limit],
+    );
     return maps.map(Vocabulary.fromMap).toList();
   }
 

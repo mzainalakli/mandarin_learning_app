@@ -303,6 +303,9 @@ class _QuizSessionScreenState extends State<QuizSessionScreen> {
   );
 
   String _getAppBarTitle(QuizProvider quiz, QuizModule module) {
+    if (quiz.isWeakSession) {
+      return 'Kata Lemah';
+    }
     if (quiz.currentLibraryId != null) {
       return 'Library Quiz';
     }
