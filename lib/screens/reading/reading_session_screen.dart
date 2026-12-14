@@ -2,7 +2,6 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
-import '../../models/vocabulary.dart';
 import '../../providers/reading_provider.dart';
 import '../../providers/settings_provider.dart';
 import '../../services/reading_tokenizer.dart';

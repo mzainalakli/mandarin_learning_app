@@ -134,7 +134,7 @@ class ProgressRepository {
           uid,
           source,
           ReviewResult.fail.name,
-          if (textId != null) textId,
+          ?textId,
         ],
         orderBy: 'id DESC',
         limit: 1,
