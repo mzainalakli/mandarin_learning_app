@@ -30,6 +30,7 @@ const _moduleLabels = {
   'hanziToMeaning': 'Hanzi → Meaning',
   'zhuyinByHanzi': 'Hanzi → Zhuyin',
   'hanziByZhuyin': 'Zhuyin → Hanzi',
+  'reading': 'Bacaan (kata yang diketuk)',
 };
 
 String _percent(double? value) =>

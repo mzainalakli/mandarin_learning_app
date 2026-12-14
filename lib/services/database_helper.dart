@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:math';
 
 import 'package:csv/csv.dart';
@@ -10,6 +11,7 @@ import '../models/vocab_stats.dart';
 import '../models/vocabulary.dart';
 import '../models/deck_filter.dart';
 import '../models/library_list.dart';
+import '../models/reading_text.dart';
 import '../models/review_event.dart';
 import '../utils/pinyin_zhuyin.dart';
 import 'leitner.dart';
@@ -18,6 +20,7 @@ class DatabaseHelper {
   DatabaseHelper._();
   static final DatabaseHelper instance = DatabaseHelper._();
   static const _csvAsset = 'assets/data/mandarin_vocabulary.csv';
+  static const _readingsAsset = 'assets/data/readings.json';
 
   Database? _db;
 
@@ -59,7 +62,7 @@ class DatabaseHelper {
     return databaseFactory.openDatabase(
       path,
       options: OpenDatabaseOptions(
-        version: 11,
+        version: 12,
         onCreate: (db, version) async {
           isUpdating.value = true;
           try {
@@ -138,6 +141,24 @@ class DatabaseHelper {
         // opening the database over missing optional data.
       }
     }
+    if (oldVersion < 12) {
+      // Additive only: the reading texts table starts empty and is
+      // filled with the bundled stories the first time Bacaan opens.
+      await _createReadingTables(db);
+    }
+  }
+
+  Future<void> _createReadingTables(Database db) async {
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS reading_texts (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        title TEXT NOT NULL,
+        body TEXT NOT NULL,
+        level TEXT NOT NULL DEFAULT '',
+        source TEXT NOT NULL DEFAULT 'import',
+        created_at TEXT NOT NULL
+      )
+    ''');
   }
 
   Future<void> _createTables(Database db) async {
@@ -157,6 +178,7 @@ class DatabaseHelper {
     ''');
     await _createLibraryTables(db);
     await _createStatsTables(db);
+    await _createReadingTables(db);
   }
 
   /// Answer history and per-word schedule. Foreign keys are declared for
@@ -885,6 +907,146 @@ class DatabaseHelper {
   /// Ids per `IN (...)` query, below SQLite's variable limit.
   static const _idChunk = 500;
 
+  /// Every word, unpaged. Used to build the reading tokenizer.
+  Future<List<Vocabulary>> getAllVocabulariesUnpaged() async {
+    final db = await database;
+    final maps = await db.query('vocabularies', orderBy: 'id');
+    return maps.map(Vocabulary.fromMap).toList();
+  }
+
+  /// Ids of every word that is in at least one of the learner's libraries.
+  Future<Set<int>> getAllLibraryVocabIds() async {
+    final db = await database;
+    final rows = await db.rawQuery(
+      'SELECT DISTINCT vocab_id FROM library_vocab_items',
+    );
+    return {for (final row in rows) row['vocab_id'] as int};
+  }
+
+  // ===== READING TEXTS =====
+
+  Future<int> insertReadingText(ReadingText text) async {
+    final map = text.toMap()..remove('id');
+    return (await database).insert('reading_texts', map);
+  }
+
+  Future<List<ReadingText>> getReadingTexts() async {
+    final maps = await (await database).query(
+      'reading_texts',
+      orderBy: "CASE source WHEN 'bundled' THEN 0 ELSE 1 END, id",
+    );
+    return maps.map(ReadingText.fromMap).toList();
+  }
+
+  Future<int> deleteReadingText(int id) async => (await database).delete(
+    'reading_texts',
+    where: 'id = ? AND source != ?',
+    whereArgs: [id, ReadingText.bundledSource],
+  );
+
+  /// Adds the bundled stories that are not in the table yet (matched by
+  /// title). Bundled stories cannot be deleted, so they never come back
+  /// after the learner removes them.
+  Future<void> ensureBundledReadings() async {
+    final db = await database;
+    final existing = {
+      for (final row in await db.query(
+        'reading_texts',
+        columns: ['title'],
+        where: 'source = ?',
+        whereArgs: [ReadingText.bundledSource],
+      ))
+        row['title'] as String,
+    };
+    final json = jsonDecode(await rootBundle.loadString(_readingsAsset));
+    final batch = db.batch();
+    for (final item in json as List<dynamic>) {
+      final map = item as Map<String, dynamic>;
+      final title = map['title'] as String;
+      if (existing.contains(title)) continue;
+      batch.insert(
+        'reading_texts',
+        ReadingText(
+          title: title,
+          body: map['body'] as String,
+          level: (map['level'] as String?) ?? '',
+          source: ReadingText.bundledSource,
+        ).toMap()..remove('id'),
+      );
+    }
+    await batch.commit(noResult: true);
+  }
+
+  static const readingModule = 'reading';
+  static const readingMode = 'tap';
+
+  /// A word tapped in a reading text counts as a missed first attempt, so
+  /// it becomes weak and the weak-words quiz picks it up.
+  Future<ReadingMark> recordReadingMiss(int vocabId, {DateTime? now}) async {
+    final db = await database;
+    final time = now ?? DateTime.now();
+    final before = await db.query(
+      'vocab_progress',
+      where: 'vocab_id = ?',
+      whereArgs: [vocabId],
+    );
+    await recordReview(
+      ReviewEvent(
+        vocabId: vocabId,
+        timestamp: time,
+        module: readingModule,
+        mode: readingMode,
+        correct: false,
+        isFirstAttempt: true,
+        sessionId: time.toUtc().millisecondsSinceEpoch,
+      ),
+    );
+    final last = await db.query(
+      'review_events',
+      columns: ['id'],
+      where: 'vocab_id = ? AND module = ?',
+      whereArgs: [vocabId, readingModule],
+      orderBy: 'id DESC',
+      limit: 1,
+    );
+    return (
+      eventId: last.first['id'] as int,
+      before: before.isEmpty ? null : Map<String, Object?>.from(before.first),
+    );
+  }
+
+  /// Takes back a [recordReadingMiss]: removes its event and restores the
+  /// word's schedule and answer count.
+  Future<void> undoReadingMiss(int vocabId, ReadingMark mark) async {
+    final db = await database;
+    await db.transaction((txn) async {
+      await txn.delete(
+        'review_events',
+        where: 'id = ?',
+        whereArgs: [mark.eventId],
+      );
+      final before = mark.before;
+      if (before == null) {
+        await txn.delete(
+          'vocab_progress',
+          where: 'vocab_id = ?',
+          whereArgs: [vocabId],
+        );
+      } else {
+        await txn.insert(
+          'vocab_progress',
+          before,
+          conflictAlgorithm: ConflictAlgorithm.replace,
+        );
+      }
+      await txn.rawUpdate(
+        'UPDATE vocabularies SET reviewCount = MAX(reviewCount - 1, 0) '
+        'WHERE id = ?',
+        [vocabId],
+      );
+    });
+  }
+
   // ===== LIBRARY METHODS =====
 
   Future<int> createLibrary(String name) async {
@@ -1047,3 +1209,6 @@ class DatabaseHelper {
     itemCount: map['item_count'] as int,
   );
 }
+
+/// Undo information for [DatabaseHelper.recordReadingMiss].
+typedef ReadingMark = ({int eventId, Map<String, Object?>? before});

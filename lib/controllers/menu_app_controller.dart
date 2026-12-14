@@ -12,6 +12,7 @@ class MenuAppController extends ChangeNotifier {
   static const importExportIndex = 5;
   static const settingsIndex = 6;
   static const statsIndex = 7;
+  static const readingIndex = 8;
 
   final GlobalKey<ScaffoldState> scaffoldKey = GlobalKey<ScaffoldState>();
   int _selectedIndex = dashboardIndex;

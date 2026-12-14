@@ -6,6 +6,7 @@ import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 import 'controllers/menu_app_controller.dart';
 import 'providers/quiz_provider.dart';
+import 'providers/reading_provider.dart';
 import 'providers/stats_provider.dart';
 import 'providers/settings_provider.dart';
 import 'providers/vocab_provider.dart';
@@ -74,6 +75,7 @@ class _BootstrapState extends State<_Bootstrap> {
         ChangeNotifierProvider.value(value: vocab),
         ChangeNotifierProvider(create: (_) => QuizProvider()),
         ChangeNotifierProvider(create: (_) => StatsProvider()),
+        ChangeNotifierProvider(create: (_) => ReadingProvider()),
         ChangeNotifierProvider(create: (_) => MenuAppController()),
         ChangeNotifierProvider.value(value: settings),
       ],
