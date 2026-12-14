@@ -48,10 +48,6 @@ On wide screens the Dictionary shows an extra "Manage Vocabulary" `NavigationRai
 
 Only 1,365 of 14,868 bundled entries have an English meaning; the rest are stored as `-`. Meaning-based practice at B2–C2 is therefore weak, and in Multiple Choice several options may all read `-`, making them indistinguishable (correctness is still decided by the actual word, not the text). See [Data & database](data-and-database.md#the-bundled-dataset).
 
-### Foreign keys are not enforced
-
-`PRAGMA foreign_keys` is never enabled, so `ON DELETE CASCADE` does not fire. Deleting a library or word leaves orphan rows in `library_vocab_items`, and a library's item count can be higher than the number of words you can see. See [Data & database](data-and-database.md#foreign-keys-are-not-enforced).
-
 ### Some operations erase user data
 
 - Upgrading a database older than schema version 6 wipes `vocabularies`.

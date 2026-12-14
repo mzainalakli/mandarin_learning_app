@@ -6,6 +6,7 @@ import '../../core/responsive.dart';
 import '../../screens/dashboard/dashboard_screen.dart';
 import '../../screens/dashboard/bulk_operations_screen.dart';
 import '../../screens/library/library_screen.dart';
+import '../../screens/reading/reading_screen.dart';
 import '../../screens/quiz/bopomofo_training_screen.dart';
 import '../../screens/quiz/quiz_mode_selection_screen.dart';
 import '../../views/manage_vocab_screen.dart';
@@ -67,6 +68,7 @@ class MainScreen extends StatelessWidget {
     MenuAppController.quizIndex => const QuizModeSelectionScreen(),
     MenuAppController.bopomofoIndex => const BopomofoTrainingScreen(),
     MenuAppController.libraryIndex => const LibraryScreen(),
+    MenuAppController.readingIndex => const ReadingScreen(),
     MenuAppController.dictionaryIndex => const ManageVocabScreen(),
     MenuAppController.importExportIndex => const BulkOperationsScreen(),
     MenuAppController.settingsIndex => const SettingsScreen(),
@@ -77,6 +79,7 @@ class MainScreen extends StatelessWidget {
     MenuAppController.quizIndex => 'Practice Quiz',
     MenuAppController.bopomofoIndex => 'Bopomofo Training',
     MenuAppController.libraryIndex => 'My Library',
+    MenuAppController.readingIndex => 'Bacaan',
     MenuAppController.dictionaryIndex => 'Dictionary',
     MenuAppController.importExportIndex => 'Import / Export',
     MenuAppController.settingsIndex => 'Settings',

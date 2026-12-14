@@ -24,6 +24,10 @@ class Vocabulary {
   }
 
   final int? id;
+
+  /// Stable identity (see `vocab_uid.dart`). Unlike [id] it survives a
+  /// re-seed of the table, so learning progress is keyed on it.
+  final String? uid;
   final String hanzi;
   final String pinyin;
   final String? zhuyin;
@@ -36,6 +40,7 @@ class Vocabulary {
 
   Vocabulary({
     this.id,
+    this.uid,
     required this.hanzi,
     required this.pinyin,
     this.zhuyin,
@@ -65,6 +70,7 @@ class Vocabulary {
 
   Vocabulary copyWith({
     int? id,
+    String? uid,
     String? hanzi,
     String? pinyin,
     String? zhuyin,
@@ -76,6 +82,7 @@ class Vocabulary {
     String? lastReviewed,
   }) => Vocabulary(
     id: id ?? this.id,
+    uid: uid ?? this.uid,
     hanzi: hanzi ?? this.hanzi,
     pinyin: pinyin ?? this.pinyin,
     zhuyin: zhuyin ?? this.zhuyin,
@@ -89,6 +96,7 @@ class Vocabulary {
 
   Map<String, dynamic> toMap() => {
     'id': id,
+    'uid': uid,
     'hanzi': hanzi,
     'pinyin': pinyin,
     'zhuyin': zhuyin,
@@ -102,6 +110,7 @@ class Vocabulary {
 
   factory Vocabulary.fromMap(Map<String, dynamic> map) => Vocabulary(
     id: map['id'] as int?,
+    uid: _nonBlank(map['uid'] as String?),
     hanzi: map['hanzi'] as String,
     pinyin: map['pinyin'] as String,
     zhuyin: _nonBlank(map['zhuyin'] as String?),

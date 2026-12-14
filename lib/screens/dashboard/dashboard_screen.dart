@@ -5,8 +5,10 @@ import '../../controllers/menu_app_controller.dart';
 import '../../core/responsive.dart';
 import '../../models/vocab_stats.dart';
 import '../../models/vocabulary.dart';
+import '../../models/word_progress.dart';
 import '../../providers/quiz_provider.dart';
 import '../../services/database_helper.dart';
+import '../../services/progress_repository.dart';
 
 class DashboardScreen extends StatefulWidget {
   const DashboardScreen({super.key});
@@ -17,6 +19,7 @@ class DashboardScreen extends StatefulWidget {
 
 class _DashboardScreenState extends State<DashboardScreen> {
   VocabStats _stats = const VocabStats.empty();
+  ProgressSummary _progress = const ProgressSummary.empty();
 
   @override
   void initState() {
@@ -30,6 +33,12 @@ class _DashboardScreenState extends State<DashboardScreen> {
       if (mounted) setState(() => _stats = stats);
     } catch (_) {
       // Keep the zeroed stats; the dashboard shortcuts still work.
+    }
+    try {
+      final progress = await ProgressRepository.instance.summary();
+      if (mounted) setState(() => _progress = progress);
+    } catch (_) {
+      // The weak-words card just shows zeros.
     }
   }
 
@@ -62,10 +71,93 @@ class _DashboardScreenState extends State<DashboardScreen> {
                 menuController.selectMenu(MenuAppController.settingsIndex),
           ),
           const SizedBox(height: 24),
+          _WeakWordsCard(
+            summary: _progress,
+            onPractice: () => menuController.openQuiz(weak: true),
+            onRead: () =>
+                menuController.selectMenu(MenuAppController.readingIndex),
+          ),
+          const SizedBox(height: 24),
           _TOCFLProgressGrid(tocflCounts: tocflCounts),
           const SizedBox(height: 24),
           _PracticeModuleCards(),
         ],
+      ),
+    );
+  }
+}
+
+/// Weak words at a glance, with shortcuts to practise them or to read.
+class _WeakWordsCard extends StatelessWidget {
+  const _WeakWordsCard({
+    required this.summary,
+    required this.onPractice,
+    required this.onRead,
+  });
+
+  final ProgressSummary summary;
+  final VoidCallback onPractice;
+  final VoidCallback onRead;
+
+  @override
+  Widget build(BuildContext context) {
+    final textTheme = Theme.of(context).textTheme;
+    final colors = Theme.of(context).colorScheme;
+    Widget count(String label, int value, Color color) => Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          '$value',
+          style: textTheme.headlineMedium?.copyWith(color: color),
+        ),
+        Text(label, style: textTheme.bodyMedium),
+      ],
+    );
+
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(24),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('Kata lemah', style: textTheme.titleLarge),
+            const SizedBox(height: 4),
+            Text(
+              'Kata yang Anda ketuk di Bacaan atau jawab salah di kuis.',
+              style: textTheme.bodyMedium?.copyWith(
+                color: colors.onSurfaceVariant,
+              ),
+            ),
+            const SizedBox(height: 16),
+            Wrap(
+              spacing: 32,
+              runSpacing: 12,
+              children: [
+                count('lemah', summary.weak, colors.error),
+                count('jatuh tempo', summary.due, colors.tertiary),
+                count('dipelajari', summary.learning, colors.primary),
+                count('kuat', summary.strong, colors.secondary),
+              ],
+            ),
+            const SizedBox(height: 16),
+            Wrap(
+              spacing: 12,
+              runSpacing: 12,
+              children: [
+                FilledButton.icon(
+                  onPressed: onPractice,
+                  icon: const Icon(Icons.fitness_center),
+                  label: const Text('Latihan Kata Lemah'),
+                ),
+                OutlinedButton.icon(
+                  onPressed: onRead,
+                  icon: const Icon(Icons.auto_stories_outlined),
+                  label: const Text('Buka Bacaan'),
+                ),
+              ],
+            ),
+          ],
+        ),
       ),
     );
   }

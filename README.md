@@ -5,6 +5,7 @@ Offline Flutter app for learning Traditional Mandarin aligned with Taiwan's **TO
 ## Highlights
 
 - Traditional Hanzi, Pinyin, and Zhuyin display
+- **Bacaan**: read short texts, tap the words you do not know; they become weak words and return in the **Kata Lemah** quiz (spaced repetition). See `docs/reading-and-weak-words.md`
 - Material 3 dashboard with three practice modules and modern gradient cards
 - Flow: choose module → choose Multiple Choice or Essay / Flashcard → practice
 - Non-repeating session deck; **Pass** moves a word to the review-later queue
@@ -15,7 +16,7 @@ Offline Flutter app for learning Traditional Mandarin aligned with Taiwan's **TO
 
 ## First-run TOCFL Deck
 
-Fresh databases load `assets/data/tocfl_a1_seed.json` during database creation. It contains foundational TOCFL A1 vocabulary in 正體字, Pinyin, 注音符號, and Indonesian meanings. Existing databases are preserved and never reseeded automatically.
+Fresh databases are seeded from `assets/data/mandarin_vocabulary.csv` (14,868 entries, TOCFL A1–C2, English meanings). Existing databases are preserved and never reseeded automatically.
 
 ## Quiz Modules
 
