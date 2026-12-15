@@ -37,7 +37,14 @@ class _ReadingScreenState extends State<ReadingScreen> {
   Future<void> _import() async {
     await showDialog<void>(
       context: context,
-      builder: (_) => const _ImportDialog(),
+      builder: (_) => const _TextDialog(),
+    );
+  }
+
+  Future<void> _edit(ReadingText text) async {
+    await showDialog<void>(
+      context: context,
+      builder: (_) => _TextDialog(existing: text),
     );
   }
 
@@ -109,10 +116,20 @@ class _ReadingScreenState extends State<ReadingScreen> {
                           ),
                           trailing: text.isBundled
                               ? const Icon(Icons.chevron_right)
-                              : IconButton(
-                                  icon: const Icon(Icons.delete_outline),
-                                  tooltip: 'Hapus',
-                                  onPressed: () => _confirmDelete(text),
+                              : Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    IconButton(
+                                      icon: const Icon(Icons.edit_outlined),
+                                      tooltip: 'Edit',
+                                      onPressed: () => _edit(text),
+                                    ),
+                                    IconButton(
+                                      icon: const Icon(Icons.delete_outline),
+                                      tooltip: 'Hapus',
+                                      onPressed: () => _confirmDelete(text),
+                                    ),
+                                  ],
                                 ),
                           onTap: () => _open(text),
                         ),
@@ -130,16 +147,19 @@ class _ReadingScreenState extends State<ReadingScreen> {
   }
 }
 
-class _ImportDialog extends StatefulWidget {
-  const _ImportDialog();
+/// Adds a new text, or edits [existing] when it is given.
+class _TextDialog extends StatefulWidget {
+  const _TextDialog({this.existing});
+
+  final ReadingText? existing;
 
   @override
-  State<_ImportDialog> createState() => _ImportDialogState();
+  State<_TextDialog> createState() => _TextDialogState();
 }
 
-class _ImportDialogState extends State<_ImportDialog> {
-  final _title = TextEditingController();
-  final _body = TextEditingController();
+class _TextDialogState extends State<_TextDialog> {
+  late final _title = TextEditingController(text: widget.existing?.title);
+  late final _body = TextEditingController(text: widget.existing?.body);
 
   @override
   void dispose() {
@@ -154,14 +174,21 @@ class _ImportDialogState extends State<_ImportDialog> {
     if (title.isEmpty || body.isEmpty) return;
     final reading = context.read<ReadingProvider>();
     final navigator = Navigator.of(context);
-    await reading.importText(title: title, body: body);
+    final existing = widget.existing;
+    if (existing?.id != null) {
+      await reading.updateText(existing!.id!, title: title, body: body);
+    } else {
+      await reading.importText(title: title, body: body);
+    }
     if (navigator.mounted) navigator.pop();
   }
 
   @override
   Widget build(BuildContext context) {
     return AlertDialog(
-      title: const Text('Tambah teks bacaan'),
+      title: Text(
+        widget.existing == null ? 'Tambah teks bacaan' : 'Edit teks bacaan',
+      ),
       content: SizedBox(
         width: 520,
         child: SingleChildScrollView(

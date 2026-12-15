@@ -938,6 +938,20 @@ class DatabaseHelper {
     return maps.map(ReadingText.fromMap).toList();
   }
 
+  /// Changes the title and body of a text the learner added. Bundled texts
+  /// are left alone: they are matched by title on every start-up, so a
+  /// renamed one would come back as a second copy.
+  Future<int> updateReadingText(
+    int id, {
+    required String title,
+    required String body,
+  }) async => (await database).update(
+    'reading_texts',
+    {'title': title, 'body': body},
+    where: 'id = ? AND source != ?',
+    whereArgs: [id, ReadingText.bundledSource],
+  );
+
   Future<int> deleteReadingText(int id) async => (await database).delete(
     'reading_texts',
     where: 'id = ? AND source != ?',
