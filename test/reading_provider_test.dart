@@ -89,4 +89,27 @@ void main() {
     expect(summary.marked, 1);
     expect(summary.reviewed, 2);
   });
+
+  test('editing a text you added changes its title and body', () async {
+    await reading.importText(title: 'lama', body: '我去學校。');
+    final id = (await db.getReadingTexts()).single.id!;
+    await reading.updateText(id, title: '  baru  ', body: '我去。');
+    final saved = (await db.getReadingTexts()).single;
+    expect(saved.id, id);
+    expect(saved.title, 'baru');
+    expect(saved.body, '我去。');
+  });
+
+  test('a bundled text cannot be edited', () async {
+    final id = await db.insertReadingText(
+      const ReadingText(
+        title: 'bawaan',
+        body: '我去。',
+        source: ReadingText.bundledSource,
+      ),
+    );
+    final changed = await db.updateReadingText(id, title: 'x', body: 'y');
+    expect(changed, 0);
+    expect((await db.getReadingTexts()).single.title, 'bawaan');
+  });
 }

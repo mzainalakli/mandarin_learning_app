@@ -61,6 +61,17 @@ class ReadingProvider extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Saves a new title and body for a text the learner added.
+  Future<void> updateText(
+    int id, {
+    required String title,
+    required String body,
+  }) async {
+    await _db.updateReadingText(id, title: title.trim(), body: body.trim());
+    _texts = await _db.getReadingTexts();
+    notifyListeners();
+  }
+
   Future<void> deleteText(int id) async {
     await _db.deleteReadingText(id);
     _texts = await _db.getReadingTexts();
